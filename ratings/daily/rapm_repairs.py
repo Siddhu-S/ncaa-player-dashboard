@@ -81,9 +81,75 @@ SWAPPED_SCORES = {
     "6613750": ("Coppin St.", "Bradley", (56, 54), (54, 56)),
     "6624357": ("App State", "Merrimack", (49, 63), (63, 49)),
     "6624363": ("UAB", "McNeese", (99, 78), (78, 99)),
+    # https://towsontigers.com/news/2026/11/28/mens-basketball-roseborough-earns-all-tournament-team-honors-towson-defeats-buffalo.aspx
+    "6629646": ("Towson", "Buffalo", (69, 73), (73, 69)),
+    # https://southernmiss.com/sports/mens-basketball/stats/2026-27/valparaiso/boxscore/12600
+    "6630853": ("Southern Miss.", "Valparaiso", (89, 99), (99, 89)),
+    # https://athletics.bellarmine.edu/news/2026/11/24/mens-basketball-mens-basketball-rolls-past-georgia-southern-for-82-67-win.aspx
+    "6639045": ("Bellarmine", "Ga. Southern", (67, 82), (82, 67)),
+    # https://www.secsports.com/news/2026/11/texas-ams-jordan-pope-buries-buzzer-beater-vs-marquette
+    "6644599": ("Texas A&M", "Marquette", (76, 78), (78, 76)),
+    # https://omahamavs.com/news/2026/11/28/mens-basketball-bounces-back-with-78-69-win-over-jacksonville-state
+    "6644605": ("Jacksonville St.", "Omaha", (78, 69), (69, 78)),
+    # https://navysports.com/news/2026/11/28/mens-basketball-navy-rallies-in-second-half-to-earn-one-point-victory.aspx
+    "6646612": ("Navy", "Central Conn. St.", (49, 50), (50, 49)),
+    # https://goexplorers.com/sports/mens-basketball/stats/2026-27/bucknell/boxscore/12877
+    "6649970": ("La Salle", "Bucknell", (86, 89), (89, 86)),
+    # https://georgiadogs.com/news/2026/11/27/mens-basketball-bulldogs-fall-to-ucf
+    "6655477": ("Georgia", "UCF", (88, 76), (76, 88)),
 }
 IOWA_CONTEST = "6638547"
 IOWA_SCHEDULE = ("11/10/2026", "Iowa", "Virginia Tech")
+
+# Denver's and ESPN's play-by-play agree on the last four live possessions.
+# https://denverpioneers.com/sports/mens-basketball/stats/2026-27/new-mexico-state/boxscore/16272
+# https://www.espn.com/mens-college-basketball/playbyplay/_/gameId/401926229
+DENVER_TAIL_LINEUPS = (
+    (("CADEN.DEFFEBAUGH", "12146568"), ("DELAN.GRANT", "12146571"),
+     ("JACHAI.CANTAVE", "12146565"), ("OMARR.SMITH", "11482812"), ("PHOENIX.WOODSON", "")),
+    (("BABACAR.MBENGUE", "11954700"), ("CJ.HYLAND", "11954696"),
+     ("JAELEN.NELSON", "11954701"), ("WILLIAM.KIRSCH", "11954697"), ("JORDAN.ROGERS", "11954706")),
+)
+
+
+def denver_tail(game_id, schedule, rows, shots):
+    if game_id != "6656334" or not shots:
+        return None
+    tail = rows[-1]
+    if ((schedule["game_date"], schedule["home"], schedule["away"],
+         schedule["home_score"], schedule["away_score"]) !=
+            ("11/28/2026", "New Mexico St.", "Denver", "65", "54")
+            or (tail["period"], tail["poss_num"], tail["poss_team"], tail["pts"],
+                tail["home_score"], tail["away_score"]) != ("2", "140", "Denver", "1", "65", "48")
+            or len(rows) != 140):
+        return None
+    expected = {"140": [1], "141": [1], "142": [3], "143": [], "144": [1, 1]}
+    for number, points in expected.items():
+        if [(team, scored) for team, scored, _ in shots.get(("2", number), ())] != [
+            ("Denver", value) for value in points
+        ]:
+            return None
+
+    # 140 and 141 are the two free throws of the same trip.
+    corrected_shots = dict(shots)
+    corrected_shots["2", "140"] = shots["2", "140"] + corrected_shots.pop(("2", "141"))
+    corrected_rows = [*rows[:-1], dict(tail, pts="2")]
+    for number, offense, team_id, points, away_score in (
+        ("142", "Denver", "627488", "3", "52"),
+        ("143", "New Mexico St.", "627498", "0", "52"),
+        ("144", "Denver", "627488", "2", "54"),
+    ):
+        row = {field: tail[field] for field in (
+            "game_date", "home_ncaa_team_id", "away_ncaa_team_id", "period", "home_score"
+        )}
+        row.update(poss_num=number, poss_team=offense, poss_team_ncaa_team_id=team_id,
+                   pts=points, away_score=away_score)
+        for side, lineup in zip(("home", "away"), DENVER_TAIL_LINEUPS):
+            for index, (name, player) in enumerate(lineup, 1):
+                row[f"{side}_{index}"] = name
+                row[f"{side}_{index}_player_id"] = player
+        corrected_rows.append(row)
+    return corrected_rows, corrected_shots
 
 
 def iowa_reconstruction(game_id, schedule, source_row):

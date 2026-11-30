@@ -13,6 +13,8 @@ from player_ratings import ROOT, feed_rows, game_logs, key, roster_jersey_ids, r
 from rapm_repairs import MISSING_ROSTER_PLAYERS
 
 SOURCE_NOTES = {
+    "401924723": ("Both schools and ESPN play-by-play record Danny Kennard entering with 13 seconds left.",
+                  "https://bucknellbison.com/sports/mens-basketball/stats/2026/cornell/boxscore/21443"),
     "401911534": ("Broadcast review confirms Moeller replaced Criss at 2H 12:48 after Criss's foul. "
                   "The official game book confirms the order of three free-throw trips.",
                   "https://utepminers.com/sports/mens-basketball/stats/2026-27/nm-state/boxscore/12558"),
@@ -293,6 +295,11 @@ def espn_game(summary, event=""):
                               int(row["scoreValue"]) if row.get("scoringPlay") else 0, last, single))
         elif row.get("scoringPlay"):
             raise ValueError(f"unrecognized scoring play: {text}")
+    if event == "401924723" and ("2083", "5461199") not in players:
+        # The ESPN box flags Kennard DNP although all three play logs record the substitution.
+        if sum((p.period, p.clock, p.kind, p.team, p.player) == (2, 13, "in", "2083", "5461199")
+               for p in plays) == 1:
+            players["2083", "5461199"] = ("Danny Kennard", "8", False, 13 / 60, 0)
     if event == "401911534":
         repair_utep_replay(plays)
     redundant = REDUNDANT_SUBSTITUTIONS.get(event, ())
