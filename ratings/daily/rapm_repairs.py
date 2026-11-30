@@ -97,6 +97,8 @@ SWAPPED_SCORES = {
     "6649970": ("La Salle", "Bucknell", (86, 89), (89, 86)),
     # https://georgiadogs.com/news/2026/11/27/mens-basketball-bulldogs-fall-to-ucf
     "6655477": ("Georgia", "UCF", (88, 76), (76, 88)),
+    # https://slubillikens.com/boxscore.aspx?id=18854&path=mbball
+    "6658680": ("South Fla.", "Saint Louis", (84, 87), (87, 84)),
 }
 IOWA_CONTEST = "6638547"
 IOWA_SCHEDULE = ("11/10/2026", "Iowa", "Virginia Tech")
