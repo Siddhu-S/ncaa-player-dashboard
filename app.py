@@ -2810,7 +2810,8 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
     return ui.modal(body,
                     title=ui.HTML(f"Player Profile <b>· {row['name']}</b> "
                                   f'<span class="div-badge">{division_label}</span>'),
-                    easy_close=True, size="xl", footer=None)
+                    easy_close=True, size="xl", footer=None,
+                    fade=False)   # the instant preview already covers this moment; a fade only adds wait
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -5010,7 +5011,7 @@ app_ui = ui.page_fluid(
                     }
                 });
                 if (!best) return null;
-                return { player_id: best.cd && best.cd[7] ? String(best.cd[7]) : null, trace_index: best.trace_index, point_index: best.point_index };
+                return { player_id: best.cd && best.cd[7] ? String(best.cd[7]) : null, trace_index: best.trace_index, point_index: best.point_index, cd: best.cd || null };
             }
 
             function bindPlotlyScatterClicks() {
@@ -5026,12 +5027,16 @@ app_ui = ui.page_fluid(
                         var custom = pt.customdata;
                         var playerId = Array.isArray(custom) ? custom[7] : null;
                         graph.dataset.codexHoverPlayerId = playerId || '';
+                        graph.dataset.codexHoverCustom = Array.isArray(custom) ? JSON.stringify(custom) : '';
+                        graph.classList.add('dot-hover');
                         graph.dataset.codexHoverTraceIndex = String(pt.curveNumber ?? '');
                         graph.dataset.codexHoverPointIndex = String(pt.pointNumber ?? '');
                         graph.dataset.codexHoverAt = String(Date.now());
                     });
                     graph.on('plotly_unhover', function() {
                         graph.dataset.codexHoverPlayerId = '';
+                        graph.dataset.codexHoverCustom = '';
+                        graph.classList.remove('dot-hover');
                         graph.dataset.codexHoverTraceIndex = '';
                         graph.dataset.codexHoverPointIndex = '';
                         graph.dataset.codexHoverAt = '0';
@@ -5153,6 +5158,49 @@ app_ui = ui.page_fluid(
                 restoreHistoricalScrollState(window.__historicalScrollState);
             };
 
+            var scatterLastClickAt = {};
+            var scatterDivisionLabel = { d1_scatter: 'D-I', d2_scatter: 'D-II', d3_scatter: 'D-III' };
+
+            // Instant player panel: the name, team, archetype and headline stats are already in the
+            // browser (they drive the hover card), so show them the moment a dot is clicked. The full
+            // panel from the server replaces this in place, without a second fade-in.
+            function clearPlayerPreview() {
+                document.querySelectorAll('.pv-modal, .pv-backdrop').forEach(function(el) { el.remove(); });
+                document.body.classList.remove('pv-active');
+                clearTimeout(window.__pvTimer);
+            }
+            function showPlayerPreview(outputId, cd) {
+                if (!Array.isArray(cd) || !cd[0] || document.getElementById('shiny-modal')) return;
+                clearPlayerPreview();
+                var esc = function(v) { var d = document.createElement('div'); d.textContent = v == null ? '' : String(v); return d.innerHTML; };
+                var num = function(v) { var n = Number(v); return Number.isFinite(n) ? n.toFixed(1) : '–'; };
+                var stat = function(v, lbl) { return '<div class="pv-stat"><div class="pv-stat-v">' + num(v) + '</div><div class="pv-stat-k">' + lbl + '</div></div>'; };
+                var bars = '<div class="pv-shimmer" style="width:72%"></div><div class="pv-shimmer" style="width:90%"></div><div class="pv-shimmer" style="width:58%"></div>';
+                var backdrop = document.createElement('div');
+                backdrop.className = 'modal-backdrop show pv-backdrop';
+                var modal = document.createElement('div');
+                modal.className = 'modal show pv-modal';
+                modal.style.display = 'block';
+                modal.setAttribute('aria-busy', 'true');
+                modal.innerHTML =
+                    '<div class="modal-dialog modal-xl"><div class="modal-content">' +
+                    '<div class="modal-header"><h4 class="modal-title">Player Profile <b>· ' + esc(cd[0]) + '</b> <span class="div-badge">' + esc(scatterDivisionLabel[outputId] || '') + '</span></h4></div>' +
+                    '<div class="modal-body"><div class="pv-body">' +
+                    '<div class="pv-col"><div class="player-name">' + esc(cd[0]) + '</div>' +
+                    '<div class="player-team">' + esc(cd[2]) + ' · ' + esc(cd[3]) + '</div>' +
+                    '<div class="pv-arch">' + esc(cd[1]) + '</div>' +
+                    '<div class="pv-stats">' + stat(cd[4], 'PPG') + stat(cd[5], 'RPG') + stat(cd[6], 'APG') + '</div></div>' +
+                    '<div class="pv-col">' + bars + bars + '</div><div class="pv-col">' + bars + bars + '</div>' +
+                    '</div></div></div></div>';
+                modal.addEventListener('click', function(e) { if (e.target === modal) clearPlayerPreview(); });
+                document.body.classList.add('pv-active');
+                document.body.appendChild(backdrop);
+                document.body.appendChild(modal);
+                window.__pvTimer = setTimeout(clearPlayerPreview, 8000);   // never strand it if the server doesn't answer
+            }
+            document.addEventListener('keydown', function(e) { if (e.key === 'Escape') clearPlayerPreview(); });
+            $(document).on('shown.bs.modal', '#shiny-modal', clearPlayerPreview);
+
             function bindDocumentScatterClicks() {
                 if (!document.body || document.body.dataset.codexGlobalScatterBound === '1') return;
                 document.addEventListener('click', function(ev) {
@@ -5162,12 +5210,20 @@ app_ui = ui.page_fluid(
                     if (!wrapper) return;
                     var cfg = scatterConfigs[wrapper.id];
                     if (!cfg) return;
+                    // Plotly fires its own synthetic click alongside the browser's, so every click used
+                    // to reach the server twice (panel built twice, fade-in restarted). Keep the first.
+                    var now = Date.now();
+                    if (now - (scatterLastClickAt[wrapper.id] || 0) < 400) return;
                     var graph = wrapper.querySelector('.js-plotly-plot');
                     var hoverPlayerId = graph ? (graph.dataset.codexHoverPlayerId || '') : '';
                     var hoverTraceIndex = graph ? graph.dataset.codexHoverTraceIndex : '';
                     var hoverPointIndex = graph ? graph.dataset.codexHoverPointIndex : '';
                     var hoverAt = graph ? Number(graph.dataset.codexHoverAt || '0') : 0;
                     if (hoverPlayerId && hoverAt && Date.now() - hoverAt < 2000) {
+                        scatterLastClickAt[wrapper.id] = now;
+                        var hoverCustom = null;
+                        try { hoverCustom = JSON.parse(graph.dataset.codexHoverCustom || 'null'); } catch (e) {}
+                        showPlayerPreview(wrapper.id, hoverCustom);
                         window.Shiny.setInputValue(cfg.inputId, {
                             player_id: hoverPlayerId,
                             trace_index: hoverTraceIndex === '' ? null : Number(hoverTraceIndex),
@@ -5181,6 +5237,9 @@ app_ui = ui.page_fluid(
                         payload = nearestPointPayload(wrapper, ev.clientX, ev.clientY, 18);
                     }
                     if (payload && window.Shiny && window.Shiny.setInputValue) {
+                        scatterLastClickAt[wrapper.id] = now;
+                        showPlayerPreview(wrapper.id, payload.cd || null);
+                        delete payload.cd;
                         window.Shiny.setInputValue(cfg.inputId, payload, {priority:'event'});
                     }
                 }, true);
@@ -6028,7 +6087,7 @@ def server(input, output, session):
         ui.modal_remove()
 
     # ── Single modal opener — handles d1p / d2p / d3p prefixes ───────────
-    @reactive.effect
+    @reactive.effect(priority=10)   # panel first; the chart highlight can follow
     @reactive.event(modal_req)
     def _open_modal():
         req = modal_req.get()
