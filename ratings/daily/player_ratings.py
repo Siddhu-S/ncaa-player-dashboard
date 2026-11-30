@@ -24,7 +24,7 @@ from scipy.sparse import csr_matrix, diags, vstack
 from scipy.sparse.linalg import lsqr
 
 from box_plus_minus import season_bpm
-from rapm_repairs import (LINEUP_NAMES, MISSING_ROSTER_PLAYERS, collect_play_evidence,
+from rapm_repairs import (LINEUP_NAMES, MISSING_ROSTER_PLAYERS, collect_play_evidence, denver_tail,
                           expected_score, iowa_reconstruction, merge_split_possessions, placeholder_id,
                           reconcile_points, updated_slot)
 
@@ -294,6 +294,9 @@ def lineup_ratings(directory, season, cutoff, game_status=None, *, game_observer
         reconstruction = iowa_reconstruction(game_id, game, first)
         game_shots = shots.get(game_id)
         score = expected_score(game_id, game)
+        tail = denver_tail(game_id, game, rows, game_shots)
+        if tail is not None:
+            rows, game_shots = tail
         if reconstruction is not None:
             rows, game_shots = reconstruction
             score = (88, 93)
@@ -346,7 +349,8 @@ def lineup_ratings(directory, season, cutoff, game_status=None, *, game_observer
                  for possession, offense, _, scored in accepted),
                 game_shots, score, names,
             )
-            if model_points is None and (reconstruction is not None or (points[home], points[away]) != score):
+            if model_points is None and (tail is not None or reconstruction is not None
+                                         or (points[home], points[away]) != score):
                 reject(game_id, "scoring_mismatch")
                 continue
             if model_points is not None:
@@ -365,7 +369,8 @@ def lineup_ratings(directory, season, cutoff, game_status=None, *, game_observer
             accepted_matchups.add((played, frozenset((home, away)), frozenset(zip((home, away), score))))
             if game_observer is not None:
                 game_observer(first.get("espn_game_id") or f"ncaa:{game_id}", played, home, away,
-                              score, "NCAA", [(int(period), None, lineup, scored)
+                              score, "NCAA with verified endgame" if tail is not None else "NCAA",
+                              [(int(period), None, lineup, scored)
                                               for (period, _), _, lineup, scored in accepted], len(excluded_observations))
             include(game_id, played, ((lineup, scored) for _, _, lineup, scored in accepted))
 

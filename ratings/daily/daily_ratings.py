@@ -27,7 +27,7 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, fetch_h
 
 # Increment INPUT_RULES_VERSION when validation, source selection or curated
 # corrections change. The next successful run revalidates stored games.
-INPUT_RULES_VERSION = 13
+INPUT_RULES_VERSION = 14
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
 MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1"
@@ -579,6 +579,62 @@ def verify_sportsdataverse(metric, attempt, primary, previous, stamp, *, native_
                     reason=primary["reason"])
 
 
+def little_rock_overtime(summary, regulation, regulation_plays, roster, player_ids):
+    clubs, final, players, plays = espn_game(summary, "401925079")
+    ncaa_teams = {clubs["home"]: "627284", clubs["away"]: "627537"}
+    if (final[clubs["home"]], final[clubs["away"]]) != (84, 83) or not regulation:
+        raise ValueError("Unexpected Little Rock overtime result")
+    if set(row[0] for row in regulation) != {1, 2} or set(p.period for p in plays) != {1, 2, 3}:
+        raise ValueError("Unexpected periods in the Little Rock feeds")
+    mapped = {(team, pid): (ncaa_teams[team], player_ids.get((ncaa_teams[team], key(row[0]))))
+              for (team, pid), row in players.items()}
+    if len(set(mapped.values())) != len(mapped) or any(actor not in roster for actor in mapped.values()):
+        raise ValueError("Little Rock overtime has an unverified player identity")
+    ending = set(regulation[-1][2])
+    if not ending <= set(mapped.values()):
+        raise ValueError("Little Rock closing lineup is missing from ESPN")
+    reg_points, ot_points = Counter(), Counter()
+    for play in regulation_plays:
+        if play["event_result"] == "made":
+            reg_points[play["event_team"], key(play["player_1"])] += int(play["shot_value"])
+    if {team: sum(pts for (club, _), pts in reg_points.items() if club == team)
+        for team in ("Little Rock", "Northwestern St.")} != {"Little Rock": 70, "Northwestern St.": 70}:
+        raise ValueError("Little Rock regulation scoring does not match the 70–70 tie")
+    overtime = [p for p in plays if p.period == 3]
+    for play in overtime:
+        if play.points:
+            ot_points[play.team, play.player] += play.points
+    period_players = {}
+    for actor, (name, jersey, _, minutes, points) in players.items():
+        team = "Little Rock" if actor[0] == clubs["home"] else "Northwestern St."
+        if reg_points[team, key(name)] + ot_points[actor] != points:
+            raise ValueError("Little Rock combined replay does not match player scoring")
+        period_players[actor] = name, jersey, mapped[actor] in ending, minutes, ot_points[actor]
+    possessions, _, bad_seconds, actor_errors, _ = replay(
+        overtime, period_players, {team: score - 70 for team, score in final.items()}
+    )
+    # Leave out the possessions affected by two questionable rebound credits.
+    expected_errors = {(3, 164, clubs["away"], "def_rebound", "5324810"),
+                       (3, 70, clubs["away"], "def_rebound", "5314538")}
+    if bad_seconds or set(actor_errors) - expected_errors:
+        raise ValueError("Unexpected lineup conflict in Little Rock overtime")
+    rows, excluded = list(regulation), 0
+    for action, offense, points, lineup, disputed in possessions:
+        if disputed:
+            excluded += 1
+            continue
+        defense = next(team for team in ncaa_teams if team != offense)
+        by_team = dict(lineup)
+        oriented = tuple(actor for team in (offense, defense)
+                         for actor in sorted(mapped[team, player] for player in by_team[team]))
+        rows.append((action.period, action.clock, oriented, points))
+    counts = Counter(lineup[0][0] for _, _, lineup, _ in rows)
+    home, away = counts["627284"], counts["627537"]
+    if min(home, away) < 40 or abs(home - away) > 3 or excluded > 2:
+        raise ValueError("Little Rock combined possessions failed validation")
+    return rows, excluded
+
+
 def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_reviews=None):
     source_reviews = source_reviews or {}
     school_boxes = load_school_boxes(season)
@@ -597,6 +653,7 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                 venue_by_event[event["id"]] = event["competitions"][0].get("neutralSite")
 
     observations, rejected = {}, {}
+    little_rock_regulation = {}
 
     def remember(event, played, home, away, score, source, rows, excluded):
         pair = ids.get(f"espn:{event}") or ids.get(event) or matchup(played, home, away)
@@ -607,6 +664,10 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
             (games[gid]["home_team_id"], games[gid]["away_team_id"]),
             (games[gid]["home_score"], games[gid]["away_score"])
         )):
+            if (event, home, away, score, source, excluded) == (
+                "401925079", "627284", "627537", (70, 70), "NCAA", 0
+            ):
+                little_rock_regulation[gid] = rows
             rejected[gid] = "Possession feed final score differs from catalog"
             return
         observations[gid] = source, rows, excluded
@@ -679,6 +740,19 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
     event_ids = {s["provider_game_id"] for rows in sources.values() for s in rows if s["provider"] == "espn"}
     with ThreadPoolExecutor(max_workers=6) as pool:
         summaries = {eid: (data, error) for eid, data, error in pool.map(fetch_box, sorted(event_ids))}
+
+    for gid, rows in little_rock_regulation.items():
+        summary, _ = summaries.get("401925079", (None, None))
+        if gid in observations or not summary:
+            continue
+        try:
+            regulation_plays = (row for row in feed_rows(inputs, "pbp", season)
+                                if row["contest_id"] == "6625413" and row["period"] in {"1", "2"})
+            combined, excluded = little_rock_overtime(summary, rows, regulation_plays, roster, player_ids)
+        except (KeyError, TypeError, ValueError) as error:
+            rejected[gid] = str(error)
+        else:
+            observations[gid] = "NCAA regulation and ESPN overtime", combined, excluded
 
     unresolved_schedules = {
         schedules[teams[game[f"{side}_team_id"]]]
@@ -931,10 +1005,19 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
         elif gid in observations:
             source, rows, excluded = observations[gid]
             excluded = excluded or (exclusions.get(event, 0) if source == "backfill" else 0)
+            reconstruction = historical_sources.get(event, {})
+            if source == "NCAA with verified endgame":
+                reconstruction = {
+                    "school_gamebook": "https://denverpioneers.com/sports/mens-basketball/stats/2026-27/new-mexico-state/boxscore/16272",
+                    "espn_play_by_play": "https://www.espn.com/mens-college-basketball/playbyplay/_/gameId/401926229",
+                }
+            elif source == "NCAA regulation and ESPN overtime":
+                reconstruction = {"regulation_score": [70, 70], "overtime_score": [14, 13],
+                                  "espn_play_by_play": "https://www.espn.com/mens-college-basketball/playbyplay/_/gameId/401925079"}
             encoded = [[period, clock, lineup, pts, [roster[p] for p in lineup]]
                        for period, clock, lineup, pts in rows]
             rapm = decision(encoded, dict(evidence, selected=source,
-                                          reconstruction=historical_sources.get(event, {}),
+                                          reconstruction=reconstruction,
                                           possession_exclusions=excluded), stamp, excluded=excluded,
                             reason="Some possessions have unresolved lineups or control" if excluded else None)
         else:
