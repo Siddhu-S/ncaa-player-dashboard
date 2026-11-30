@@ -271,23 +271,25 @@ def _load_transfer_tags(transfer_path: str | None, raw: pd.DataFrame) -> pd.Data
         suffixes=("", "_portal"),
     ).drop_duplicates("_idx")
 
-    from_match = from_match.set_index("_idx")
-    to_match = to_match.set_index("_idx")
-    for idx in raw.index:
-        row = from_match.loc[idx] if idx in from_match.index else None
-        if row is None or pd.isna(row.get("player")):
-            row = to_match.loc[idx] if idx in to_match.index else None
-        if row is None or pd.isna(row.get("player")):
-            continue
-        available = bool(row.get("available", False))
-        to_team = "" if pd.isna(row.get("to")) else str(row.get("to")).strip()
-        tags.at[idx, "transfer_in_portal"] = True
-        tags.at[idx, "transfer_available"] = available
-        tags.at[idx, "transfer_status"] = "Available transfer" if available else "Portal committed"
-        tags.at[idx, "transfer_from"] = "" if pd.isna(row.get("from")) else str(row.get("from")).strip()
-        tags.at[idx, "transfer_to"] = to_team
-        tags.at[idx, "transfer_year"] = row.get("year")
-        tags.at[idx, "transfer_exp"] = "" if pd.isna(row.get("exp")) else str(row.get("exp")).strip()
+    # One row per player in each match table, so the two can be lined up and combined
+    # column-wise instead of looking players up one at a time.
+    from_match = from_match.set_index("_idx").reindex(raw.index)
+    to_match = to_match.set_index("_idx").reindex(raw.index)
+    use_from = from_match["player"].notna()
+    match = from_match.where(use_from, to_match)
+    hit = match["player"].notna()
+    if not hit.any():
+        return tags
+    m = match[hit]
+    text = lambda col: m[col].where(m[col].notna(), "").astype(str).str.strip()
+    available = m["available"].fillna(False).astype(bool)
+    tags.loc[m.index, "transfer_in_portal"] = True
+    tags.loc[m.index, "transfer_available"] = available.to_numpy()
+    tags.loc[m.index, "transfer_status"] = np.where(available, "Available transfer", "Portal committed")
+    tags.loc[m.index, "transfer_from"] = text("from").to_numpy()
+    tags.loc[m.index, "transfer_to"] = text("to").to_numpy()
+    tags.loc[m.index, "transfer_year"] = m["year"].to_numpy()
+    tags.loc[m.index, "transfer_exp"] = text("exp").to_numpy()
     return tags
 
 
@@ -336,50 +338,54 @@ def _load_recruiting_tags(
         "_player_key": raw["player_name"].apply(match_key),
         "_class": raw["yr"].apply(normalize_class),
     })
-    grouped = {k: g.copy() for k, g in rankings.groupby("_player_key")}
-
-    for _, row in raw_keys.iterrows():
-        match_frames = [
-            grouped[key]
-            for key in recruiting_match_keys(row["_player_key"])
-            if key in grouped
-        ]
-        if not match_frames:
-            continue
-        matches = pd.concat(match_frames, ignore_index=True).drop_duplicates(
-            ["source", "class_year", "rank", "player"]
+    # Plain tuples per name instead of a DataFrame per name: the loop below runs once per player,
+    # and building/sorting small DataFrames 5,000 times was the single slowest part of start-up.
+    grouped: dict[str, list[tuple]] = {}
+    for key, source, class_year, rank, player in zip(
+        rankings["_player_key"], rankings["source"], rankings["class_year"], rankings["rank"], rankings["player"]
+    ):
+        grouped.setdefault(key, []).append(
+            (source, None if pd.isna(class_year) else int(class_year), None if pd.isna(rank) else float(rank), player)
         )
+    rivals_sources = {"rivals_industry", "on3_rivals"}
 
-        years = _candidate_recruit_years(row["_class"], season_end_year)
+    def best_of(entries):
+        ranked = [e for e in entries if e[2] is not None]
+        return min(ranked, key=lambda e: e[2]) if ranked else None
+
+    for idx, player_key, cls in zip(raw_keys["_idx"], raw_keys["_player_key"], raw_keys["_class"]):
+        seen, matches = set(), []
+        for key in recruiting_match_keys(player_key):
+            for entry in grouped.get(key, ()):
+                if entry not in seen:
+                    seen.add(entry)
+                    matches.append(entry)
+        if not matches:
+            continue
+
+        years = _candidate_recruit_years(cls, season_end_year)
         if years:
-            year_matches = matches[matches["class_year"].isin(years)]
-            if year_matches.empty:
+            matches = [e for e in matches if e[1] in years]
+            if not matches:
                 continue
-            matches = year_matches
 
         labels = []
-        top_247 = matches[matches["source"].eq("247") & matches["rank"].notna()]
-        rivals_sources = ["rivals_industry", "on3_rivals"]
-        top_rivals = matches[matches["source"].isin(rivals_sources) & matches["rank"].notna()]
+        best = best_of([e for e in matches if e[0] == "247"])
+        if best is not None:
+            rank = int(best[2])
+            tags.at[idx, "former_247_top_100"] = rank <= 100
+            tags.at[idx, "former_247_top_150"] = rank <= 150
+            labels.append(f"247 Composite No. {rank}" + (f" ({best[1]})" if best[1] else ""))
 
-        if not top_247.empty:
-            best = top_247.sort_values("rank").iloc[0]
-            rank = int(best["rank"])
-            class_year = "" if pd.isna(best["class_year"]) else int(best["class_year"])
-            tags.at[row["_idx"], "former_247_top_100"] = rank <= 100
-            tags.at[row["_idx"], "former_247_top_150"] = rank <= 150
-            labels.append(f"247 Composite No. {rank}" + (f" ({class_year})" if class_year else ""))
+        best = best_of([e for e in matches if e[0] in rivals_sources])
+        if best is not None:
+            rank = int(best[2])
+            tags.at[idx, "former_rivals_top_100"] = rank <= 100
+            tags.at[idx, "former_rivals_ranked"] = True
+            labels.append(f"Rivals Industry No. {rank}" + (f" ({best[1]})" if best[1] else ""))
 
-        if not top_rivals.empty:
-            best = top_rivals.sort_values("rank").iloc[0]
-            rank = int(best["rank"])
-            class_year = "" if pd.isna(best["class_year"]) else int(best["class_year"])
-            tags.at[row["_idx"], "former_rivals_top_100"] = rank <= 100
-            tags.at[row["_idx"], "former_rivals_ranked"] = True
-            labels.append(f"Rivals Industry No. {rank}" + (f" ({class_year})" if class_year else ""))
-
-        tags.at[row["_idx"], "former_ranked_hs_prospect"] = bool(labels)
-        tags.at[row["_idx"], "recruiting_summary"] = "; ".join(labels)
+        tags.at[idx, "former_ranked_hs_prospect"] = bool(labels)
+        tags.at[idx, "recruiting_summary"] = "; ".join(labels)
 
     return tags
 

@@ -329,15 +329,15 @@ def add_archetype_v2_columns(df):
         frame["archetype_v2_primary_code"] = weight_frame.idxmax(axis=1)
         frame["archetype_v2_primary_weight"] = weight_frame.max(axis=1)
 
-        def secondary_code(row):
-            ordered = row.sort_values(ascending=False)
-            return ordered.index[1] if len(ordered.index) > 1 else ordered.index[0]
-
-        frame["archetype_v2_secondary_code"] = weight_frame.apply(secondary_code, axis=1)
-        frame["archetype_v2_secondary_weight"] = [
-            float(weight_frame.loc[idx, code])
-            for idx, code in zip(weight_frame.index, frame["archetype_v2_secondary_code"])
-        ]
+        values = weight_frame.to_numpy(dtype=float)
+        if values.shape[1] > 1 and len(values):
+            # stable sort on the negated weights = "sort_values(ascending=False)" row by row
+            second = np.argsort(-values, axis=1, kind="stable")[:, 1]
+            frame["archetype_v2_secondary_code"] = np.asarray(weight_frame.columns, dtype=object)[second]
+            frame["archetype_v2_secondary_weight"] = values[np.arange(len(values)), second]
+        else:
+            frame["archetype_v2_secondary_code"] = frame["archetype_v2_primary_code"]
+            frame["archetype_v2_secondary_weight"] = frame["archetype_v2_primary_weight"]
         frame["archetype_v2_primary_label"] = frame["archetype_v2_primary_code"].map(ARCHETYPE_V2_LABELS)
         frame["archetype_v2_secondary_label"] = frame["archetype_v2_secondary_code"].map(ARCHETYPE_V2_LABELS)
         frame["archetype_v2_available"] = frame["archetype_v2_primary_code"].notna()
@@ -731,77 +731,67 @@ def add_archetype_columns(dfs):
     all_df["qual_big_standard"] = all_df["qual_big_standard_path"] & all_df["qual_general"]
     all_df["qual_stretch_big"] = all_df["qual_big_standard"]
 
-    def passed_params(row, checks, qualified_col, path_label):
-        passed = [label for label, ok in checks if bool(ok)]
-        prefix = f"Qualified: {path_label}. " if bool(row[qualified_col]) else "Passed parameters: "
-        if not passed:
-            return prefix + "None yet."
-        return prefix + ", ".join(passed) + "."
+    def reason_column(checks, qualified_col, path_label):
+        """Sentence listing which checks each player passes. Built for every row at once:
+        the per-row version of this ran ~59,000 Python calls at start-up for text that is
+        only ever read when one player's profile is opened."""
+        passed = np.full(len(all_df), "", dtype=object)
+        for label, ok in checks:
+            ok = np.asarray(ok, dtype=bool)
+            passed = np.where(ok, np.where(passed == "", label, passed + ", " + label), passed)
+        qualified = np.asarray(all_df[qualified_col], dtype=bool)
+        prefix = np.where(qualified, "Qualified: " + np.asarray(path_label, dtype=object) + ". ", "Passed parameters: ")
+        return np.where(passed == "", prefix + "None yet.", prefix + passed + ".")
 
-    all_df["qual_general_reason"] = all_df.apply(
-        lambda r: passed_params(
-            r,
-            [
-                ("AST% percentile", r["AST_pct_pctile"] >= t["general"]["ast_pctile"]),
-                ("eFG%", r["efg"] >= t["general"]["efg"]),
-                ("3P%", r["tp"] >= t["general"]["three_pct"]),
-                ("AST/TO percentile", r["AST_TOV_pctile"] >= t["general"]["ast_tov_pctile"]),
-                ("DREB requirement", dreb_raw_standard[r.name]),
-                ("Exception AST% percentile", r["AST_pct_pctile"] >= t["general"]["exception_ast_pctile"]),
-                ("Exception DREB percentile", r["DRB_pct_pctile"] >= t["general"]["exception_dreb_pctile"]),
-            ],
-            "qual_general",
-            "standard baseline path" if r["qual_general_standard"] else "creation plus rebounding exception path",
-        ),
-        axis=1,
+    A = all_df
+    A["qual_general_reason"] = reason_column(
+        [
+            ("AST% percentile", A["AST_pct_pctile"] >= t["general"]["ast_pctile"]),
+            ("eFG%", A["efg"] >= t["general"]["efg"]),
+            ("3P%", A["tp"] >= t["general"]["three_pct"]),
+            ("AST/TO percentile", A["AST_TOV_pctile"] >= t["general"]["ast_tov_pctile"]),
+            ("DREB requirement", dreb_raw_standard),
+            ("Exception AST% percentile", A["AST_pct_pctile"] >= t["general"]["exception_ast_pctile"]),
+            ("Exception DREB percentile", A["DRB_pct_pctile"] >= t["general"]["exception_dreb_pctile"]),
+        ],
+        "qual_general",
+        np.where(A["qual_general_standard"], "standard baseline path", "creation plus rebounding exception path"),
     )
-    all_df["qual_pg_reason"] = all_df.apply(
-        lambda r: passed_params(
-            r,
-            [
-                ("General Player baseline", r["qual_general"]),
-                ("AST% percentile", r["AST_pct_pctile"] >= t["pg"]["ast_pctile"]),
-                ("AST/TO percentile", r["AST_TOV_pctile"] >= t["pg"]["ast_tov_pctile"]),
-                ("3P%", r["tp"] >= t["pg"]["three_pct"]),
-                ("3P rate", r["three_share"] >= t["pg"]["three_rate"]),
-                ("2P% percentile exception", r["2P_pct_pctile"] >= t["pg"]["exception_two_pct_pctile"]),
-            ],
-            "qual_pg_combo",
-            "standard guard path" if r["qual_pg_standard"] else "2P efficiency exception path",
-        ),
-        axis=1,
+    A["qual_pg_reason"] = reason_column(
+        [
+            ("General Player baseline", A["qual_general"]),
+            ("AST% percentile", A["AST_pct_pctile"] >= t["pg"]["ast_pctile"]),
+            ("AST/TO percentile", A["AST_TOV_pctile"] >= t["pg"]["ast_tov_pctile"]),
+            ("3P%", A["tp"] >= t["pg"]["three_pct"]),
+            ("3P rate", A["three_share"] >= t["pg"]["three_rate"]),
+            ("2P% percentile exception", A["2P_pct_pctile"] >= t["pg"]["exception_two_pct_pctile"]),
+        ],
+        "qual_pg_combo",
+        np.where(A["qual_pg_standard"], "standard guard path", "2P efficiency exception path"),
     )
-    all_df["qual_wing_reason"] = all_df.apply(
-        lambda r: passed_params(
-            r,
-            [
-                ("General Player baseline", r["qual_general"]),
-                ("DREB percentile", r["DRB_pct_pctile"] >= t["wing"]["dreb_pctile"]),
-                ("3P%", r["tp"] >= t["wing"]["three_pct"]),
-                ("3P rate", r["three_share"] >= t["wing"]["three_rate"]),
-                ("AST/TO percentile", r["AST_TOV_pctile"] >= t["wing"]["ast_tov_pctile"]),
-            ],
-            "qual_wing_2_4",
-            "2-4 wing path",
-        ),
-        axis=1,
+    A["qual_wing_reason"] = reason_column(
+        [
+            ("General Player baseline", A["qual_general"]),
+            ("DREB percentile", A["DRB_pct_pctile"] >= t["wing"]["dreb_pctile"]),
+            ("3P%", A["tp"] >= t["wing"]["three_pct"]),
+            ("3P rate", A["three_share"] >= t["wing"]["three_rate"]),
+            ("AST/TO percentile", A["AST_TOV_pctile"] >= t["wing"]["ast_tov_pctile"]),
+        ],
+        "qual_wing_2_4",
+        "2-4 wing path",
     )
-    all_df["qual_big_reason"] = all_df.apply(
-        lambda r: passed_params(
-            r,
-            [
-                ("General Player baseline", r["qual_general"]),
-                ("F/C classification", r["pos"] == t["big"]["position"]),
-                ("height", r["heightIn"] >= t["big"]["height"]),
-                ("DREB percentile", r["DRB_pct_pctile"] >= t["big"]["dreb_pctile"]),
-                ("3P%", r["tp"] >= t["big"]["three_pct"]),
-                ("3P rate", r["three_share"] >= t["big"]["three_rate"]),
-                ("AST/TO percentile", r["AST_TOV_pctile"] >= t["big"]["ast_tov_pctile"]),
-            ],
-            "qual_stretch_big",
-            "F/C stretch path",
-        ),
-        axis=1,
+    A["qual_big_reason"] = reason_column(
+        [
+            ("General Player baseline", A["qual_general"]),
+            ("F/C classification", A["pos"] == t["big"]["position"]),
+            ("height", A["heightIn"] >= t["big"]["height"]),
+            ("DREB percentile", A["DRB_pct_pctile"] >= t["big"]["dreb_pctile"]),
+            ("3P%", A["tp"] >= t["big"]["three_pct"]),
+            ("3P rate", A["three_share"] >= t["big"]["three_rate"]),
+            ("AST/TO percentile", A["AST_TOV_pctile"] >= t["big"]["ast_tov_pctile"]),
+        ],
+        "qual_stretch_big",
+        "F/C stretch path",
     )
 
     # Display scores stay available for every player so the map still uses the highest fit.
@@ -2714,7 +2704,11 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                        "Unavailable for this player.",
                        class_="qual-note",
                    ),
-                   *archetype_v2_scores,
+                   ui.tags.details(
+                       ui.tags.summary("All archetype weights"),
+                       *archetype_v2_scores,
+                       class_="more",
+                   ) if archetype_v2_scores else ui.div(),
                    class_="arch-score-panel",
                ),
                ui.div(
@@ -2722,10 +2716,10 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                    *archetype_scores,
                    class_="arch-score-panel",
                ),
-               ui.div(
-                   ui.div("Passed Qualification Parameters", class_="col-title"),
+               ui.tags.details(
+                   ui.tags.summary("Qualification checks"),
                    *qualification_note_ui,
-                   class_="arch-score-panel",
+                   class_="more arch-score-panel",
                )),
         ui.div({"class": "detail-col"},
                ui.div(
@@ -2770,13 +2764,14 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                       " = player value.  ",
                       ui.tags.b("Tick", style="color:var(--ink-2)"),
                       " = league mean.", class_="bar-note"),
-               ui.div(
-                   ui.div("Shot Profile", ui.span("rate · fg% · assisted%", class_="sub"), class_="col-title"),
+               ui.tags.details(
+                   ui.tags.summary("Shot profile ", ui.span("rate · fg% · assisted%", class_="sub")),
                    ui.div(
                        {"class": "shot-profile-shell"},
                        ui.div({"class": "shot-profile-pie"}, make_shot_profile_pie_html(row, player_id)),
                        ui.div({"class": "shot-profile-assists"}, *shot_profile_cards),
                    ),
+                   class_="more",
                )),
         ui.div({"class": "detail-col"},
                ui.div("Most Similar Players ",
@@ -2844,52 +2839,53 @@ def build_traces(
     clip_x_range=None,
     clip_y_range=None,
 ):
+    kw = dict(compress_pc1_tail=compress_pc1_tail, compress_pc2_tail=compress_pc2_tail,
+              clip_x_range=clip_x_range, clip_y_range=clip_y_range)
     traces = []
     for arch in ARCHETYPE_ORDER:
-        sub  = plot_df[plot_df["primary_archetype"] == arch]
+        sub = plot_df[plot_df["primary_archetype"] == arch]
         if sub.empty: continue
         alpha = 0.06 if arch in dimmed_arch else dot_opacity
-        rest  = sub[sub["id"] != selected_id] if selected_id else sub
-        sel   = sub[sub["id"] == selected_id] if selected_id else sub.iloc[0:0]
-        rest_x = compress_positive_tail(rest["arch_pca_PC1"]) if compress_pc1_tail else rest["arch_pca_PC1"]
-        rest_y = compress_negative_tail(rest["arch_pca_PC2"]) if compress_pc2_tail else rest["arch_pca_PC2"]
-        if clip_x_range is not None:
-            rest_x = pd.Series(
-                np.clip(np.asarray(rest_x, dtype=float), clip_x_range[0], clip_x_range[1]),
-                index=rest.index,
-            )
-        if clip_y_range is not None:
-            rest_y = pd.Series(
-                np.clip(np.asarray(rest_y, dtype=float), clip_y_range[0], clip_y_range[1]),
-                index=rest.index,
-            )
-        if not rest.empty:
-            traces.append(go.Scatter(
-                x=rest_x, y=rest_y, mode="markers",
-                marker=dict(size=dot_size, color=ARCHETYPE_COLOR[arch],
-                            opacity=alpha, line=dict(width=0)),
-                customdata=cdata(rest), hovertemplate=HOVER_TPL,
-                name=archetype_label(arch), showlegend=False))
-        if not sel.empty:
-            r = sel.iloc[0]
-            sel_x = float(compress_positive_tail([r["arch_pca_PC1"]])[0]) if compress_pc1_tail else r["arch_pca_PC1"]
-            sel_y = float(compress_negative_tail([r["arch_pca_PC2"]])[0]) if compress_pc2_tail else r["arch_pca_PC2"]
-            if clip_x_range is not None:
-                sel_x = float(np.clip(sel_x, clip_x_range[0], clip_x_range[1]))
-            if clip_y_range is not None:
-                sel_y = float(np.clip(sel_y, clip_y_range[0], clip_y_range[1]))
-            traces.append(go.Scatter(
-                x=[sel_x], y=[sel_y], mode="markers",
-                marker=dict(size=dot_size+16, color="rgba(0,0,0,0)",
-                            line=dict(color="#c8a84b", width=1.5)),
-                hoverinfo="skip", showlegend=False))
-            traces.append(go.Scatter(
-                x=[sel_x], y=[sel_y], mode="markers",
-                marker=dict(size=dot_size+4, color=ARCHETYPE_COLOR[arch],
-                            opacity=1.0, line=dict(color="#0f1623", width=1.8)),
-                customdata=[cdata(sel)[0]], hovertemplate=HOVER_TPL,
-                showlegend=False))
+        x, y = _trace_xy(sub, **kw)
+        # Scattergl draws on the GPU: thousands of dots pan and hover smoothly where SVG stutters.
+        traces.append(go.Scattergl(
+            x=x, y=y, mode="markers",
+            marker=dict(size=dot_size, color=ARCHETYPE_COLOR[arch],
+                        opacity=alpha, line=dict(width=0)),
+            customdata=cdata(sub), hovertemplate=HOVER_TPL,
+            name=archetype_label(arch), showlegend=False))
+    traces.extend(build_highlight_traces(plot_df, selected_id, dot_size=dot_size, **kw))
     return traces
+
+
+def _trace_xy(frame, compress_pc1_tail=False, compress_pc2_tail=False, clip_x_range=None, clip_y_range=None):
+    x = np.asarray(compress_positive_tail(frame["arch_pca_PC1"]) if compress_pc1_tail else frame["arch_pca_PC1"], dtype=float)
+    y = np.asarray(compress_negative_tail(frame["arch_pca_PC2"]) if compress_pc2_tail else frame["arch_pca_PC2"], dtype=float)
+    if clip_x_range is not None:
+        x = np.clip(x, clip_x_range[0], clip_x_range[1])
+    if clip_y_range is not None:
+        y = np.clip(y, clip_y_range[0], clip_y_range[1])
+    return x, y
+
+
+def build_highlight_traces(plot_df, selected_id, dot_size=9.5, **kw):
+    """The gold ring and enlarged dot for the selected player. Kept apart from the
+    base traces so that picking a player only sends these two points to the browser."""
+    if not selected_id:
+        return []
+    sel = plot_df[plot_df["id"] == selected_id]
+    if sel.empty:
+        return []
+    x, y = _trace_xy(sel, **kw)
+    color = ARCHETYPE_COLOR.get(sel.iloc[0]["primary_archetype"], "#FFCD00")
+    return [
+        go.Scatter(x=[float(x[0])], y=[float(y[0])], mode="markers",
+                   marker=dict(size=dot_size + 18, color="rgba(0,0,0,0)", line=dict(color="#FFCD00", width=2)),
+                   hoverinfo="skip", showlegend=False),
+        go.Scatter(x=[float(x[0])], y=[float(y[0])], mode="markers",
+                   marker=dict(size=dot_size + 5, color=color, opacity=1.0, line=dict(color="#0b1626", width=2)),
+                   customdata=[cdata(sel)[0]], hovertemplate=HOVER_TPL, showlegend=False),
+    ]
 
 
 def build_trace_id_map(plot_df, selected_id, dimmed_arch):
@@ -2898,14 +2894,10 @@ def build_trace_id_map(plot_df, selected_id, dimmed_arch):
         sub = plot_df[plot_df["primary_archetype"] == arch]
         if sub.empty:
             continue
-        rest = sub[sub["id"] != selected_id] if selected_id else sub
-        sel = sub[sub["id"] == selected_id] if selected_id else sub.iloc[0:0]
-        if not rest.empty:
-            trace_ids.append(rest["id"].astype(str).tolist())
-        if not sel.empty:
-            selected_ids = sel["id"].astype(str).tolist()
-            trace_ids.append(selected_ids)
-            trace_ids.append(selected_ids)
+        trace_ids.append(sub["id"].astype(str).tolist())
+    if selected_id and (plot_df["id"] == selected_id).any():
+        trace_ids.append([str(selected_id)])
+        trace_ids.append([str(selected_id)])
     return trace_ids
 
 
@@ -3016,11 +3008,11 @@ def build_layout(
     clip_x_range=None,
     clip_y_range=None,
 ):
-    axis = dict(gridcolor="rgba(0,0,0,0)", zeroline=True,
-                zerolinecolor="#1e2d47", zerolinewidth=1.2,
-                tickfont=dict(size=9, family="JetBrains Mono, monospace", color="#4a6080"),
-                linecolor="#1e2d47", linewidth=1)
-    tf = dict(size=10, family="JetBrains Mono, monospace", color="#4a6080")
+    axis = dict(gridcolor="rgba(255,255,255,0.045)", zeroline=True,
+                zerolinecolor="#31517c", zerolinewidth=1.2,
+                tickfont=dict(size=12, family="Inter, sans-serif", color="#9db0cc"),
+                linecolor="#31517c", linewidth=1)
+    tf = dict(size=13, family="Inter, sans-serif", color="#b9c8de")
     selected_row = _plot_df[_plot_df["id"] == selected_id] if selected_id else _plot_df.iloc[0:0]
     selected_x = selected_row["arch_pca_PC1"].iloc[0] if not selected_row.empty else None
     selected_y = selected_row["arch_pca_PC2"].iloc[0] if not selected_row.empty else None
@@ -3039,7 +3031,7 @@ def build_layout(
     x_axis_extra = d2_pc1_tick_spec(_plot_df["arch_pca_PC1"]) if compress_pc1_tail else {}
     y_axis_extra = d2_pc2_tick_spec(_plot_df["arch_pca_PC2"]) if compress_pc2_tail else {}
     return go.Layout(
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#0f1623",
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#0f2038",
         margin=dict(l=64, r=18, t=16, b=60),
         xaxis=dict(
             title="PC1 · spacing ↔ rebounding",
@@ -3055,9 +3047,9 @@ def build_layout(
             **(y_axis_extra or {}),
             **axis,
         ),
-        hoverlabel=dict(bgcolor="#1a2540", bordercolor="#c8a84b",
-                        font=dict(family="JetBrains Mono, monospace",
-                                  size=11.5, color="#c8d4e8")),
+        hoverlabel=dict(bgcolor="#182B49", bordercolor="#FFCD00",
+                        font=dict(family="Inter, sans-serif",
+                                  size=14, color="#f2f6fc")),
         hovermode="closest", dragmode="pan",
         font=dict(family="Inter, sans-serif"), clickmode="event")
 
@@ -3484,7 +3476,7 @@ def make_sidebar(prefix, df, conferences):
         if prefix == "d1" and "assisted_fg_pct" in df.columns else ui.div()
     )
 
-    return ui.div(
+    flat = ui.div(
         {"class": "sidebar"},
         ui.div("Filters", class_="sb-title"),
         snapshot_note(D1["retrieved_at"]) if prefix == "d1" else None,
@@ -3677,6 +3669,54 @@ def make_sidebar(prefix, df, conferences):
             ),
         ),
     )
+    return group_sidebar(flat)
+
+
+SIDEBAR_GROUPS = [
+    # (title, open by default, section headings that belong to it)
+    ("Find a player", True, ["search by name", "sample size"]),
+    ("UCSD fit", True, ["qualified ucsd position", "most similar ucsd position", "minimum ucsd position score"]),
+    ("Player", True, ["archetype", "minimum archetype score", "position", "class", "eligibility used", "height",
+                      "transfer status", "former ranked recruit"]),
+    ("Team", False, ["conference", "team"]),
+    ("Scoring", False, ["mpg", "ppg", "efg%", "3p%", "ft%", "usg%", "ftr"]),
+    ("Playmaking", False, ["apg", "ast%", "tov/g", "tov%", "ast/tov ratio"]),
+    ("Rebounding & defense", False, ["rpg", "drpg", "orb%", "drb%", "bpg", "blk%", "spg", "stl%", "fouls/g", "pf/40"]),
+    ("Impact", False, ["bpm", "porpag"]),
+    ("Shot profile", False, ["overall assisted fg%", "rim share", "mid share", "3p share", "rim fg%", "mid fg%",
+                            "rim assisted%", "mid assisted%", "3pt assisted%"]),
+]
+
+
+def group_sidebar(flat):
+    """make_sidebar builds one long column of filters. Sort its sections into collapsible groups
+    (by their heading text) so the sidebar is scannable; anything unrecognised lands in "More"."""
+    lookup = {name: i for i, (_, _, names) in enumerate(SIDEBAR_GROUPS) for name in names}
+    buckets = [[] for _ in SIDEBAR_GROUPS]
+    extra, count, pinned = [], None, []
+    for child in flat.children:
+        markup = str(child)
+        if not markup.strip() or markup.strip() == "<div></div>":
+            continue
+        if 'class="sb-title"' in markup:
+            continue
+        if 'class="sb-count"' in markup:
+            count = child
+            continue
+        if 'class="sb-snapshot-note"' in markup:   # data freshness stays visible above the groups
+            pinned.append(child)
+            continue
+        m = re.search(r'class="sb-section-head[^"]*">\s*(?:<span[^>]*>)?\s*([^<]+)', markup)
+        key = html.unescape(m.group(1)).strip().lower() if m else ""
+        (buckets[lookup[key]] if key in lookup else extra).append(child)
+    groups = [
+        ui.tags.details({"class": "sb-group", "open": ""} if is_open else {"class": "sb-group"},
+                        ui.tags.summary(title, ui.span(str(sum(max(1, str(i).count('class="sb-section-head')) for i in items)), class_="sb-group-n")), *items)
+        for (title, is_open, _), items in zip(SIDEBAR_GROUPS, buckets) if items
+    ]
+    if extra:
+        groups.append(ui.tags.details({"class": "sb-group"}, ui.tags.summary("More"), *extra))
+    return ui.div({"class": "sidebar"}, count if count is not None else ui.div(), *pinned, *groups)
 
 
 def make_plot_area(prefix):
@@ -4956,32 +4996,21 @@ app_ui = ui.page_fluid(
             }
 
             function nearestPointPayload(wrapper, clientX, clientY, maxDistance) {
-                var traceEls = Array.from(wrapper.querySelectorAll('.scatterlayer .trace'));
-                var best = null;
-                traceEls.forEach(function(traceEl, traceIndex) {
-                    var pointEls = Array.from(traceEl.querySelectorAll('.points path'));
-                    pointEls.forEach(function(pointEl, pointIndex) {
-                        var rect = pointEl.getBoundingClientRect();
-                        var cx = rect.left + rect.width / 2;
-                        var cy = rect.top + rect.height / 2;
-                        var dx = cx - clientX;
-                        var dy = cy - clientY;
-                        var distSq = dx * dx + dy * dy;
-                        if (!best || distSq < best.distSq) {
-                            best = {
-                                trace_index: traceIndex,
-                                point_index: pointIndex,
-                                distSq: distSq
-                            };
-                        }
-                    });
+                var graph = wrapper.querySelector('.js-plotly-plot');
+                var fl = graph && graph._fullLayout;
+                if (!fl || !fl.xaxis || !fl.yaxis || !graph.data) return null;
+                var rect = graph.getBoundingClientRect();
+                var px = clientX - rect.left - fl.xaxis._offset, py = clientY - rect.top - fl.yaxis._offset;
+                var best = null, max = maxDistance * maxDistance;
+                graph.data.forEach(function(trace, traceIndex) {
+                    if (!trace.customdata || !trace.x) return;
+                    for (var i = 0; i < trace.x.length; i++) {
+                        var dx = fl.xaxis.l2p(trace.x[i]) - px, dy = fl.yaxis.l2p(trace.y[i]) - py, d = dx * dx + dy * dy;
+                        if (d <= max && (!best || d < best.distSq)) best = { trace_index: traceIndex, point_index: i, distSq: d, cd: trace.customdata[i] };
+                    }
                 });
                 if (!best) return null;
-                if (best.distSq > maxDistance * maxDistance) return null;
-                return {
-                    trace_index: best.trace_index,
-                    point_index: best.point_index
-                };
+                return { player_id: best.cd && best.cd[7] ? String(best.cd[7]) : null, trace_index: best.trace_index, point_index: best.point_index };
             }
 
             function bindPlotlyScatterClicks() {
@@ -5392,6 +5421,8 @@ app_ui = ui.page_fluid(
                 }}, 1000);
             }})();
         """),
+        # Redesign layer: loaded last so it wins over the styles above.
+        ui.include_css(str(HERE / "www" / "redesign.css"), method="inline"),
     ),
 
     ui.div({"id": "atlas-shell"},
@@ -5548,6 +5579,8 @@ def server(input, output, session):
     hist_sort_col = reactive.Value("bpm")
     hist_sort_dir = reactive.Value("desc")
 
+    scatter_state = {}                          # per figure: what's currently drawn (see sync_scatter)
+    visited_tabs = reactive.Value(frozenset({"d1"}))   # division charts are only built once their tab is opened
     d1_fig = go.FigureWidget()
     d2_fig = go.FigureWidget()
     d3_fig = go.FigureWidget()
@@ -5825,30 +5858,30 @@ def server(input, output, session):
         fixed_y_range = [-4.5, 6] if d1_default_view else None
         clip_x_range = [-4.5, 6] if d1_default_view else None
         clip_y_range = [-4, 5.5] if d1_default_view else None
-        traces = build_traces(
-            plot_df,
-            selected_id,
-            dimmed_arch,
-            compress_pc1_tail=compress_pc1_tail,
-            compress_pc2_tail=compress_pc2_tail,
-            clip_x_range=clip_x_range,
-            clip_y_range=clip_y_range,
-        )
-        layout = build_layout(
-            plot_df,
-            selected_id=selected_id,
-            compress_pc1_tail=compress_pc1_tail,
-            compress_pc2_tail=compress_pc2_tail,
-            fixed_x_range=fixed_x_range,
-            fixed_y_range=fixed_y_range,
-            clip_x_range=clip_x_range,
-            clip_y_range=clip_y_range,
-        )
+        kw = dict(compress_pc1_tail=compress_pc1_tail, compress_pc2_tail=compress_pc2_tail,
+                  clip_x_range=clip_x_range, clip_y_range=clip_y_range)
+        layout = build_layout(plot_df, selected_id=selected_id, fixed_x_range=fixed_x_range,
+                              fixed_y_range=fixed_y_range, **kw)
+        highlight = build_highlight_traces(plot_df, selected_id, **kw)
+        # Which dots are on screen (and how they're dimmed) is the expensive part to send. If only the
+        # selected player changed, keep those traces and swap just the highlight.
+        base_key = (hash(tuple(plot_df["id"])), tuple(sorted(dimmed_arch or [])), d1_default_view)
+        state = scatter_state.get(id(fig))
+        if state and state["key"] == base_key and len(fig.data) >= state["n"]:
+            with fig.batch_update():
+                if len(fig.data) != state["n"]:
+                    fig.data = fig.data[: state["n"]]
+                for trace in highlight:
+                    fig.add_trace(trace)
+                fig.update_layout(layout)
+            return
+        traces = build_traces(plot_df, None, dimmed_arch, **kw)
         with fig.batch_update():
             fig.data = []
-            for trace in traces:
+            for trace in traces + highlight:
                 fig.add_trace(trace)
             fig.update_layout(layout)
+        scatter_state[id(fig)] = {"key": base_key, "n": len(traces)}
 
     def sync_radar_selection(player_ids):
         available = [pid for pid, *_ in watchlist_rows(player_ids)]
@@ -6518,6 +6551,8 @@ def server(input, output, session):
 
     @reactive.effect
     def _d2_sync():
+        if "d2" not in visited_tabs.get():
+            return
         sync_scatter(d2_fig, d2_plot_df(), d2_sel.get(), d2_dim.get(), _d2_clicked)
 
     def _d2_clicked(trace, points, selector):
@@ -6676,12 +6711,17 @@ def server(input, output, session):
 
     @reactive.effect
     def _d3_sync():
+        if "d3" not in visited_tabs.get():
+            return
         sync_scatter(d3_fig, d3_plot_df(), d3_sel.get(), d3_dim.get(), _d3_clicked)
 
     @reactive.effect
     @reactive.event(input.active_tab)
     def _refresh_active_tab():
         tab = input.active_tab() or "d2"
+        if tab not in visited_tabs.get():
+            visited_tabs.set(visited_tabs.get() | {tab})   # the tab's own sync effect draws it
+            return
         if tab == "d1":
             sync_scatter(d1_fig, d1_plot_df(), d1_sel.get(), d1_dim.get(), _d1_clicked)
         elif tab == "d3":
