@@ -13,6 +13,9 @@ from player_ratings import ROOT, feed_rows, game_logs, key, roster_jersey_ids, r
 from rapm_repairs import MISSING_ROSTER_PLAYERS
 
 SOURCE_NOTES = {
+    "401929284": ("The Georgia game book records Markel Jennings entering and leaving at 14:14 "
+                  "of the first half during Andrew Osasuyi's free throws.",
+                  "https://georgiadogs.com/sports/mens-basketball/stats/2026-27/ucf/boxscore/26598"),
     "401924723": ("Both schools and ESPN play-by-play record Danny Kennard entering with 13 seconds left.",
                   "https://bucknellbison.com/sports/mens-basketball/stats/2026/cornell/boxscore/21443"),
     "401911534": ("Broadcast review confirms Moeller replaced Criss at 2H 12:48 after Criss's foul. "
@@ -300,6 +303,11 @@ def espn_game(summary, event=""):
         if sum((p.period, p.clock, p.kind, p.team, p.player) == (2, 13, "in", "2083", "5461199")
                for p in plays) == 1:
             players["2083", "5461199"] = ("Danny Kennard", "8", False, 13 / 60, 0)
+    if event == "401929284" and ("61", "5174664") not in players:
+        # Jennings took part in one free-throw sequence with no elapsed time.
+        stint = [(p.period, p.clock, p.kind) for p in plays if (p.team, p.player) == ("61", "5174664")]
+        if stint == [(1, 854, "in"), (1, 854, "out")]:
+            players["61", "5174664"] = ("Markel Jennings", "12", False, 0, 0)
     if event == "401911534":
         repair_utep_replay(plays)
     redundant = REDUNDANT_SUBSTITUTIONS.get(event, ())
