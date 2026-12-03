@@ -133,9 +133,18 @@ limit 1;
 
 When the SportsDataverse box or possessions are missing or unusable, the daily
 job can publish independently validated ESPN or official athletics game-book
-inputs. School game books must match the game date, teams, final score and
-NCAA player IDs. School play-by-play must also reconcile individual scoring,
-playing time and possession counts before it can enter RAPM.
+inputs. School game books must match the game date, teams and final score.
+If a player is absent from the NCAA roster, the updater accepts an ESPN ID
+when the official game book and ESPN agree on team, full name, points and
+starter status. The jersey must also agree whenever ESPN supplies it.
+The input evidence records the match and retains the ESPN ID until the NCAA
+roster confirms the player's team, name and jersey. School play-by-play must
+also reconcile individual scoring, playing time and possession counts before
+it can enter RAPM.
+
+When the official play-by-play shows a bench player's fouls happened entirely
+during complete substitutions at stopped clocks, the updater keeps the
+fouls in the game evidence and omits that zero-time row from BPM.
 
 Game-book URLs can be supplied by ESPN event ID in
 `school_gamebooks_<season>.csv`. The job also looks on both teams' official

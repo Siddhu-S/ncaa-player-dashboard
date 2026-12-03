@@ -21,13 +21,13 @@ from player_ratings import (FEEDS, RAPM_HALF_LIFE_DAYS, RELEASES, ROOT, download
 from rapm_repairs import MISSING_ROSTER_PLAYERS, expected_score
 from rebuild_espn_rapm import ESPN_NAME_VARIANTS, ESPN_ROSTER_JERSEYS, espn_game, replay
 import ratings_store as store
-from school_gamebooks import (candidate_urls, corroborated_team_baskets, fetch_html, gamebook_urls, parse_gamebook,
-                              schedule_gamebooks, school_aliases, school_gamebook,
-                              school_possessions, school_schedules)
+from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_box_identities, fetch_html,
+                              gamebook_urls, parse_gamebook, schedule_gamebooks, school_aliases,
+                              school_gamebook, school_possessions, school_schedules)
 
 # Increment INPUT_RULES_VERSION when validation, source selection or curated
 # corrections change. The next successful run revalidates stored games.
-INPUT_RULES_VERSION = 16
+INPUT_RULES_VERSION = 17
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
 MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1"
@@ -515,13 +515,24 @@ def rapm_comparison(fallback, primary):
             "primary_examples": examples(unmatched_primary)}
 
 
-def native_roster_ids(rows):
+def native_roster_ids(rows, school_matches=()):
     names = unique(((row["team_id"], key(name)), row["player_id"])
                    for row in rows if row["player_id"].isdigit()
                    for name in (row["name"], row["clean_name"], row["player"]) if name)
-    return {(team, provisional): native
-            for (team, name), (provisional, _) in MISSING_ROSTER_PLAYERS.items()
-            if (native := names.get((team, key(name))))}
+    resolved = {(team, provisional): native
+                for (team, name), (provisional, _) in MISSING_ROSTER_PLAYERS.items()
+                if (native := names.get((team, key(name))))}
+    if school_matches:
+        jerseys = {(row["team_id"], row["player_id"]): str(int(row["jersey"]))
+                   for row in rows if row["jersey"].isdigit()}
+        corroborated = unique(
+            ((match["team_id"], match["player_id"]), native)
+            for match in school_matches
+            if (native := names.get((match["team_id"], key(match["name"]))))
+            and jerseys.get((match["team_id"], native)) == match["jersey"]
+        )
+        resolved.update(corroborated)
+    return resolved
 
 
 def canonical_input_rows(metric, rows, native_ids, team_ids):
@@ -824,6 +835,7 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
             except (KeyError, TypeError, ValueError):
                 pass
         if gid not in observations or not candidates:
+            espn_identities = espn_box_identities(summary, aliases)
             for url in candidate_urls(game, teams, school_urls.get(event, ()), schedules):
                 evidence.setdefault("school_gamebook_urls", []).append(url)
                 try:
@@ -834,8 +846,9 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                         html = fetch_html(url)
                         cache.write_text(html, encoding="utf-8")
                     book = parse_gamebook(html, neutral)
-                    school_rows, mapped, clubs, final = school_gamebook(
-                        book, game, teams, player_ids, jersey_ids, roster, school_player_ids)
+                    school_rows, mapped, clubs, final, roster_matches, zero_clock_fouls = school_gamebook(
+                        book, game, teams, player_ids, jersey_ids, roster, school_player_ids,
+                        espn_identities=espn_identities)
                     team_baskets = corroborated_team_baskets(book, clubs, summary, event)
                     school_box_rows = valid_box(
                         [box_row(game, team, name, f"ncaa:{player}", minutes, stats, book["isNeutral"], teams)
@@ -848,9 +861,14 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                     continue
                 if not candidates:
                     candidates["official_school_gamebook"] = school_box_rows
+                if roster_matches:
+                    evidence["school_roster_matches"] = roster_matches
+                if zero_clock_fouls:
+                    evidence["verified_zero_clock_fouls"] = zero_clock_fouls
                 if gid not in observations:
                     try:
-                        school_lineups = school_possessions(book, mapped, clubs, final, roster, player_ids,
+                        school_roster = roster | {(r["team_id"], r["player_id"]): r["name"] for r in roster_matches}
+                        school_lineups = school_possessions(book, mapped, clubs, final, school_roster, player_ids,
                                                            event=event or "", team_baskets=team_baskets,
                                                            espn_minutes=espn_stint_minutes)
                     except (KeyError, TypeError, ValueError) as error:
@@ -1029,11 +1047,15 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
         primary_bpm = (decision(candidates["ncaa"], dict(box_evidence, selected="ncaa"), stamp)
                        if "ncaa" in candidates else None)
         primary_rapm = rapm if gid in observations and observations[gid][0] == "NCAA" else None
+        prior_evidence = [(source_reviews.get((gid, metric)) or {}).get("evidence") or {}
+                          for metric in ("bpm", "rapm")]
+        prior_matches = [match for evidence in prior_evidence for match in evidence.get("school_roster_matches", ())]
+        game_native_ids = native_roster_ids(roster_rows, prior_matches) if prior_matches else native_ids
         yield game, sources[gid], dict(
             bpm=verify_sportsdataverse("bpm", bpm, primary_bpm, source_reviews.get((gid, "bpm")), stamp,
-                                      native_ids=native_ids, team_ids=team_ids_by_name),
+                                      native_ids=game_native_ids, team_ids=team_ids_by_name),
             rapm=verify_sportsdataverse("rapm", rapm, primary_rapm, source_reviews.get((gid, "rapm")), stamp,
-                                       native_ids=native_ids, team_ids=team_ids_by_name),
+                                       native_ids=game_native_ids, team_ids=team_ids_by_name),
         )
 
 
@@ -1231,8 +1253,11 @@ def main():
         teams = {r["id"]: r["team"] for r in feed_rows(inputs, "team_ids", season)}
         roster = list(feed_rows(inputs, "team_rosters", season))
         positions = listed_bpm_positions(roster, teams)
+        school_matches = [match for status in statuses
+                          for match in (status.get("evidence") or {}).get("school_roster_matches", ())]
         fit_and_publish(season, cutoff, games, statuses, teams, stamp.isoformat(),
-                        dry_run=args.dry_run, listed_positions=positions, native_ids=native_roster_ids(roster))
+                        dry_run=args.dry_run, listed_positions=positions,
+                        native_ids=native_roster_ids(roster, school_matches))
 
 
 if __name__ == "__main__":

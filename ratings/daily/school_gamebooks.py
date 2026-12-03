@@ -6,6 +6,7 @@ from datetime import datetime
 from functools import lru_cache
 from html import unescape
 from html.parser import HTMLParser
+from itertools import groupby
 import re
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
@@ -252,7 +253,43 @@ def candidate_urls(game, teams, exact_urls, schedules):
                 yield url
 
 
-def school_gamebook(book, game, teams, player_ids, jersey_ids, roster, aliases):
+def espn_box_identities(summary, aliases):
+    if not summary:
+        return {}
+    matches = []
+    for block in summary.get("boxscore", {}).get("players", ()):
+        team = aliases.get(block["team"]["id"])
+        if not team:
+            continue
+        for stats in block["statistics"]:
+            if "PTS" not in stats["labels"] or "MIN" not in stats["labels"]:
+                continue
+            for row in stats["athletes"]:
+                if row.get("didNotPlay") or not row["stats"]:
+                    continue
+                athlete = row["athlete"]
+                points = dict(zip(stats["labels"], row["stats"]))["PTS"]
+                if athlete["id"].isdigit() and points.isdigit():
+                    name = athlete["displayName"]
+                    matches.append(((team, key(name)), (athlete["id"], name, athlete.get("jersey"),
+                                                        int(points), bool(row["starter"]))))
+    return unique(matches)
+
+
+def verified_zero_clock_fouls(plays, team, actor, fouls):
+    actions = [p for p in plays if (p.team, p.player) == (team, actor)]
+    if not actions:
+        return False
+    counted = 0
+    for _, same_clock in groupby(actions, key=lambda p: (p.period, p.clock)):
+        kinds = [p.kind for p in same_clock]
+        if kinds[0] != "in" or kinds[-1] != "out" or any(k != "foul" for k in kinds[1:-1]):
+            return False
+        counted += len(kinds) - 2
+    return counted == fouls
+
+
+def school_gamebook(book, game, teams, player_ids, jersey_ids, roster, aliases, *, espn_identities=None):
     if book["itsWomens"] or datetime.strptime(book["gameDate"], "%m/%d/%y").date().isoformat() != game["game_date"]:
         raise ValueError("School game book has the wrong sport or game date")
     scheduled = {game[f"{side}_team_id"]: game[f"{side}_score"] for side in ("home", "away")}
@@ -266,6 +303,8 @@ def school_gamebook(book, game, teams, player_ids, jersey_ids, roster, aliases):
         raise ValueError("School game book does not match the independent final score")
 
     box, mapped, short_stints = [], {}, {}
+    roster_matches, zero_clock_fouls = [], []
+    espn_identities = espn_identities or {}
     for side, group in (("home", "homeTeam"), ("away", "visitingTeam")):
         team = clubs[side]
         for row in book[group]["players"]:
@@ -280,24 +319,42 @@ def school_gamebook(book, game, teams, player_ids, jersey_ids, roster, aliases):
                 uniform = str(int(jersey))
                 player = aliases.get((team, key(name), uniform))
                 player = player or jersey_ids.get((team, uniform, key(last), key(first)[0]))
-            if player is None:
-                raise ValueError(f"School player {name} #{jersey} has no unique NCAA roster ID")
-            if (team, check) in mapped or (team, player) in mapped.values():
-                raise ValueError(f"School player {name} is duplicated")
-            mapped[team, check] = team, player
             stats = {label: int(row["stats"][field]) for label, field in STAT_FIELDS.items()}
             stats["two_made"] -= stats["threes"]
             stats["two_attempts"] -= stats["three_attempts"]
+            started = bool(int(row["gameStarted"]))
+            if player is None:
+                match = espn_identities.get((team, key(name)))
+                if not match or not jersey.isdigit():
+                    raise ValueError(f"School player {name} #{jersey} has no corroborated roster identity")
+                espn_id, display_name, espn_jersey, points, espn_started = match
+                if ((espn_jersey and (not espn_jersey.isdigit() or int(espn_jersey) != int(jersey)))
+                        or (points, espn_started) != (stats["points"], started)):
+                    raise ValueError(f"School and ESPN disagree on roster identity for {name}")
+                player = f"espn:{espn_id}"
+                name = display_name
+                roster_matches.append(dict(team_id=team, player_id=player, name=name, jersey=str(int(jersey))))
+            if (team, check) in mapped or (team, player) in mapped.values():
+                raise ValueError(f"School player {name} is duplicated")
+            mapped[team, check] = team, player
             mins = sidearm_minutes(row["stats"])
-            if mins == 0 and any(stats.values()) and not int(row["gameStarted"]):
+            if mins == 0 and any(stats.values()) and not started:
                 short_stints[len(box)] = team, check
-            box.append((team, roster[team, player], player, mins, stats))
+            box.append((team, roster.get((team, player), name), player, mins, stats))
     if short_stints:
         _, _, plays = sidearm_game(book, clubs)
         for index, (team, check) in short_stints.items():
             label, name, player, _, stats = box[index]
-            box[index] = label, name, player, short_stint_minutes(plays, team, check), stats
-    return box, mapped, clubs, scheduled
+            minutes = short_stint_minutes(plays, team, check)
+            if (not minutes and stats["fouls"] and sum(stats.values()) == stats["fouls"]
+                    and verified_zero_clock_fouls(plays, team, check, stats["fouls"])):
+                zero_clock_fouls.append(dict(team_id=team, player_id=player, name=name, fouls=stats["fouls"]))
+            else:
+                box[index] = label, name, player, minutes, stats
+    if zero_clock_fouls:
+        unrated = {(row["team_id"], row["player_id"]) for row in zero_clock_fouls}
+        box = [row for row in box if (row[0], row[2]) not in unrated]
+    return box, mapped, clubs, scheduled, roster_matches, zero_clock_fouls
 
 
 def corroborated_team_baskets(book, clubs, summary, event):
