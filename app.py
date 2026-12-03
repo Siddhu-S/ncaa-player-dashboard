@@ -28,7 +28,12 @@ from pages.triton_zone.scoring import (
     TRITON_ZONE_METRICS, add_triton_columns, build_triton_spreads,
     compute_triton_frame, compute_triton_special,
 )
-from pages.triton_zone.view import make_triton_tab
+from pages.triton_zone.view import TRITON_FIF_STATUSES, make_triton_tab
+from pages.five_in_five.data import (
+    WATCHLIST_TEXT_SORT_COLUMNS, build_watchlist, eligibility_by_d1_id, load_five_in_five,
+    sort_section, watchlist_pool, watchlist_sections,
+)
+from pages.five_in_five.view import eligibility_badge, make_five_in_five_tab, render_watchlist_table
 from ratings.page.ratings_tab import CSV_URL as RATINGS_CSV_URL, ratings_tab_server, ratings_tab_ui
 from ratings.projections.player_projections import lineup_forecast_payload
 
@@ -911,6 +916,13 @@ add_archetype_columns([
 
 TRITON_METRIC_SPREADS = build_triton_spreads(d1_df)
 add_triton_columns(d1_df, spreads=TRITON_METRIC_SPREADS)
+
+# 5-in-5 Watchlist: 25-26 Triton WAR from the watchlist CSV (fixed 2025-26
+# spreads), 26-27 Triton WAR live from the D-I snapshot with Triton Zone's own
+# spreads, so it equals the Triton Zone board's default-settings score.
+fif_df = build_watchlist(load_five_in_five(HERE), d1_df, spreads_2627=TRITON_METRIC_SPREADS)
+# Eligibility per snapshot player, for Triton Zone's 5-in-5 filter and badges.
+FIF_ELIGIBILITY = eligibility_by_d1_id(fif_df)
 
 
 def triton_format_value(metric, value):
@@ -3900,6 +3912,7 @@ app_ui = ui.page_fluid(
             .tab-btn.active-hist { color:#c9d6f0;       border-bottom-color:#c9d6f0; }
             .tab-btn.active-sim-beta { color:#f0cb67;   border-bottom-color:#f0cb67; }
             .tab-btn.active-triton { color:#c8a84b;     border-bottom-color:#c8a84b; }
+            .tab-btn.active-fif { color:#c8a84b;        border-bottom-color:#c8a84b; }
             .tab-group { display:flex; position:relative; align-items:center; }
             .tab-group > .tab-btn { padding-right:4px; }
             .tab-menu-toggle { display:flex; align-items:center; gap:6px; list-style:none; }
@@ -4929,6 +4942,7 @@ app_ui = ui.page_fluid(
         """),
         ui.include_css(str(HERE / "pages" / "division_i" / "styles.css"), method="inline"),
         ui.include_css(str(HERE / "pages" / "triton_zone" / "styles.css"), method="inline"),
+        ui.include_css(str(HERE / "pages" / "five_in_five" / "styles.css"), method="inline"),
         ui.include_css(str(HERE / "pages" / "historical_players" / "styles.css"), method="inline"),
         ui.tags.script("""
             var scatterConfigs = {
@@ -5422,6 +5436,7 @@ app_ui = ui.page_fluid(
             dashboard_menu("Triton Tracker", dashboard_tab("hist", "Historical Players (beta)"),
                            primary=dashboard_tab("sim-beta", "Triton Tracker")),
             dashboard_tab("triton", "Triton Zone"),
+            dashboard_tab("fif", "5 in 5 Watchlist"),
             dashboard_tab("info", "Archetype Guide"),
             dashboard_menu(
                 "UCSD 26–27 (beta)",
@@ -5451,6 +5466,8 @@ app_ui = ui.page_fluid(
             make_similarity_beta_tab(),
 
             make_triton_tab(d1_df),
+
+            make_five_in_five_tab(fif_df),
 
             make_historical_beta_tab(HISTORICAL_PLAYER_INDEX, HISTORICAL_BETA_ARCHETYPES),
 
@@ -6818,6 +6835,12 @@ def server(input, output, session):
         if np.isfinite(min_checks) and min_checks > 0:
             df = df[df["triton_checks_passed"] >= int(min_checks)]
 
+        # 5-in-5: "all" applies no filter at all, so the board is unchanged.
+        fif_statuses = TRITON_FIF_STATUSES.get(str(input.triton_fif() or "all"))
+        if fif_statuses:
+            status = df["id"].astype(str).map(FIF_ELIGIBILITY["eligibility_status"])
+            df = df[status.isin(fif_statuses)]
+
         archetype = str(input.triton_archetype() or "all")
         if archetype == "zone":
             df = df[df["triton_zone"]]
@@ -6965,6 +6988,9 @@ def server(input, output, session):
             arch_key: html.escape(archetype["label"])
             for arch_key, archetype in TRITON_SPECIAL_ARCHETYPES.items()
         }
+        # Eligibility badges appear only while the 5-in-5 filter is in use, so
+        # "All players" renders exactly the board it did before the filter.
+        show_fif_badges = str(input.triton_fif() or "all") in TRITON_FIF_STATUSES
 
         # The board can run to hundreds of rows and the public site executes
         # this in Pyodide, where building a Shiny tag object per cell is an
@@ -7000,9 +7026,16 @@ def server(input, output, session):
             )
             parts.append('<tr class="' + row_cls + '" onclick="' + click + '">')
             parts.append(f'<td class="triton-col-rank">{int(record["triton_rank"])}</td>')
+            badge = ""
+            if show_fif_badges and pid in FIF_ELIGIBILITY.index:
+                elig = FIF_ELIGIBILITY.loc[pid]
+                badge = eligibility_badge(
+                    elig["eligibility_status"], elig["eligibility_note"], elig["di_history"],
+                    inline=True,
+                )
             parts.append(
                 '<td><div class="triton-table-player">'
-                f'{html.escape(str(record["name"]))}</div>'
+                f'{html.escape(str(record["name"]))}{badge}</div>'
                 + (f'<div class="triton-table-meta">{html.escape(meta)}</div>' if meta else "")
                 + "</td>"
             )
@@ -7045,6 +7078,90 @@ def server(input, output, session):
 
         parts.append("</tbody></table></div>")
         return ui.HTML("".join(parts))
+
+    # ── 5 in 5 Watchlist ──────────────────────────────────────────────────
+    fif_selected = reactive.Value(None)
+
+    @reactive.calc
+    def fif_sections():
+        pool = watchlist_pool(
+            fif_df,
+            include_verify=bool(input.fif_include_verify()),
+            query=str(input.fif_q() or ""),
+            confs=input.fif_conf() or (),
+            tiers=input.fif_tier() or (),
+        )
+        return watchlist_sections(pool)
+
+    @reactive.effect
+    @reactive.event(input.fif_select_row)
+    def _fif_select_row():
+        pid = str(input.fif_select_row() or "").strip()
+        if not pid:
+            return
+        fif_selected.set(pid)
+        import random
+        modal_req.set((pid, random.random()))
+
+    # Each section keeps its own (column, direction); None = rank order.
+    fif_sort = {
+        "sustained": reactive.Value((None, "desc")),
+        "breakouts": reactive.Value((None, "desc")),
+    }
+
+    @reactive.effect
+    @reactive.event(input.fif_sort_click)
+    def _fif_sort_click():
+        section, _, col = str(input.fif_sort_click() or "").partition(":")
+        if section not in fif_sort or not col:
+            return
+        current_col, current_dir = fif_sort[section].get()
+        if current_col == col:
+            fif_sort[section].set((col, "asc" if current_dir == "desc" else "desc"))
+        else:
+            fif_sort[section].set((col, "asc" if col in WATCHLIST_TEXT_SORT_COLUMNS else "desc"))
+
+    def _fif_section_rows(name):
+        rows = fif_sections()[name]
+        try:
+            show = str(input[f"fif_{name}_show"]() or "all")
+        except Exception:
+            show = "all"
+        # Like the Triton Zone board: sort the whole section, then show the
+        # first N, so sorting by a column surfaces the section's best on it.
+        col, direction = fif_sort[name].get()
+        total = len(rows)
+        rows = sort_section(rows, col, direction)
+        if show != "all":
+            rows = rows.head(int(show))
+        return rows, total
+
+    def _fif_section_outputs(name, label):
+        @output(id=f"fif_{name}_count")
+        @render.text
+        def _count():
+            rows, total = _fif_section_rows(name)
+            return f"{len(rows)} of {total} players"
+
+        @output(id=f"fif_{name}")
+        @render.ui
+        def _table():
+            rows, _total = _fif_section_rows(name)
+            if rows.empty:
+                return ui.div(
+                    f"No {label} players match. Clear the search, conference or tier filters.",
+                    class_="triton-empty",
+                )
+            col, direction = fif_sort[name].get()
+            return ui.HTML(render_watchlist_table(
+                rows, section=name, sort_col=col, sort_dir=direction,
+                selected=str(fif_selected.get() or ""),
+            ))
+
+        return _count, _table
+
+    _fif_section_outputs("sustained", "Sustained")
+    _fif_section_outputs("breakouts", "Breakout")
 
     @reactive.effect
     @reactive.event(input.hist_select_row)
