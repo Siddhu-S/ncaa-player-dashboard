@@ -22,6 +22,19 @@ TRITON_TABLE_LIMITS = {
     "250": "Top 250",
     "500": "Top 500",
 }
+# 5-in-5 eligibility for 2027-28, from the 5-in-5 watchlist. "all" leaves the
+# board exactly as it is without the filter.
+TRITON_FIF_FILTERS = {
+    "all": "All players",
+    "eligible": "Eligible",
+    "verify": "Verify",
+    "both": "Eligible + Verify",
+}
+TRITON_FIF_STATUSES = {
+    "eligible": ("Eligible",),
+    "verify": ("Verify",),
+    "both": ("Eligible", "Verify"),
+}
 TRITON_DEFAULT_MIN_MPG = 10.0
 TRITON_DEFAULT_MIN_GP = 5
 
@@ -160,6 +173,13 @@ def make_triton_tab(d1_df):
                             multiple=True,
                             options={"placeholder": "  Any class",
                                      "plugins": ["remove_button"]},
+                        ),
+                    ),
+                    ui.div(
+                        {"class": "triton-filter-field"},
+                        ui.div("Eligible for 2027-28 (5-in-5)", class_="triton-filter-title"),
+                        ui.input_select(
+                            "triton_fif", None, choices=TRITON_FIF_FILTERS, selected="all",
                         ),
                     ),
                 ),

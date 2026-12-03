@@ -3,4 +3,5 @@ __pycache__/
 .DS_Store
 /data/current/*
 !/data/current/division-i-2027.csv
+!/data/current/five_in_five_watchlist_2027_28.csv
 /data/raw/
