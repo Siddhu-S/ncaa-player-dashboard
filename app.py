@@ -3909,6 +3909,7 @@ app_ui = ui.page_fluid(
             .tab-btn.active-info { color:var(--ink);    border-bottom-color:var(--ink); }
             .tab-btn.active-wl { color:#7cc47a;         border-bottom-color:#7cc47a; }
             .tab-btn.active-ucsd { color:var(--accent); border-bottom-color:var(--accent); }
+            .tab-btn.active-gameplan { color:var(--accent); border-bottom-color:var(--accent); }
             .tab-btn.active-hist { color:#c9d6f0;       border-bottom-color:#c9d6f0; }
             .tab-btn.active-sim-beta { color:#f0cb67;   border-bottom-color:#f0cb67; }
             .tab-btn.active-triton { color:#c8a84b;     border-bottom-color:#c8a84b; }
@@ -5208,8 +5209,8 @@ app_ui = ui.page_fluid(
                 document.getElementById(tab+'-tab').classList.add('active');
                 button.classList.add('active-'+tab);
                 button.setAttribute('aria-current', 'page');
-                if (tab === 'ucsd') {
-                    var lineupFrame = document.getElementById('ucsd-lineup-frame');
+                if (tab === 'ucsd' || tab === 'gameplan') {
+                    var lineupFrame = document.getElementById(tab === 'ucsd' ? 'ucsd-lineup-frame' : 'gameplan-frame');
                     if (lineupFrame && !lineupFrame.hasAttribute('src')) {
                         lineupFrame.src = lineupFrame.dataset.src;
                     }
@@ -5440,6 +5441,7 @@ app_ui = ui.page_fluid(
             dashboard_tab("info", "Archetype Guide"),
             dashboard_menu(
                 "UCSD 26–27 (beta)",
+                dashboard_tab("gameplan", "Game Plan (beta)"),
                 dashboard_tab("wl", ui.HTML('Watchlist <span id="wl-badge" class="wl-badge" style="display:none">0</span>')),
                 primary=dashboard_tab("ucsd", "UCSD 26–27 (beta)"),
             ),
@@ -5507,6 +5509,19 @@ app_ui = ui.page_fluid(
                     },
                     id="ucsd-lineup-frame",
                     title="UCSD lineup predictor",
+                    style="flex:1; width:100%; min-height:0; border:none;",
+                ),
+            ),
+
+            ui.div(
+                {"id": "gameplan-tab", "class": "tab-panel"},
+                ui.tags.iframe(
+                    {
+                        "data-ratings-csv": RATINGS_CSV_URL,
+                        "data-src": "matchup/index.html?v=20261203a",
+                    },
+                    id="gameplan-frame",
+                    title="UCSD game plan",
                     style="flex:1; width:100%; min-height:0; border:none;",
                 ),
             ),
