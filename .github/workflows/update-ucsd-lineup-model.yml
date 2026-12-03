@@ -18,7 +18,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install pandas numpy
       - run: python scripts/build_ucsd_lineup_model.py
+      - run: python scripts/build_matchup_data.py
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "Update UCSD lineup model data"
-          file_pattern: www/lineup/ucsd_model_data.json
+          file_pattern: www/lineup/ucsd_model_data.json www/matchup/matchup_data.json
