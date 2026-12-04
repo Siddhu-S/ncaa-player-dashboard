@@ -190,5 +190,19 @@ order by game_date desc, game_key, metric;
 After publishing the Supabase snapshot, the daily workflow exports
 `player-ratings.csv` to the `ratings-data` branch. The GitHub Pages Ratings
 tab loads the CSV in the background, so daily ratings updates do not require a site rebuild.
-The CSV contains the player ratings, their sample sizes, and snapshot coverage.
-Missing ratings are blank. The CSV is accessible from the public GitHub repository.
+The CSV contains the player ratings, their sample sizes, snapshot coverage,
+and 18 season-to-date efficiency stats from the same validated player and
+opponent boxes used by BPM. Shooting percentages use total makes and
+attempts. For ORB%, the estimated opportunities are the player's estimated
+share of the game on court times the sum of team offensive rebounds and
+opponent defensive rebounds.
+DRB% uses team defensive plus opponent offensive rebounds. The per-100 stats
+use the BPM box-score possession estimate. Personal-usage TO% uses turnovers
+divided by field goal attempts plus weighted free throw attempts and turnovers.
+The snapshot pools each numerator and its eligible denominator before dividing.
+Blank rates indicate unavailable data or zero opportunities.
+
+The Ratings tab shows the efficiency cutoff separately from the bundled
+rest-of-season forecast cutoff. The actuals fallback is the bundled forecast's
+historical snapshot when the CSV predates the daily efficiency export.
+The CSV is accessible from the public GitHub repository.

@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 import pandas as pd
 from shiny import reactive, render, ui
 
+from ratings.daily.efficiency import STAT_SPECS
 from ratings.projections.player_projections import (
     STAT_HEADERS, format_projection, projection_values, projections_for_season,
 )
@@ -185,6 +186,10 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
         season = int(meta["season"])
         expected = int(meta["expected_games"])
         projections = projections_for_season(season)
+        actual_through = (
+            meta["efficiency_through_date"] if daily_efficiency(current)
+            else projections["actual_through"] if projections else None
+        )
         return ui.TagList(
             ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}"),
             ui.p(
@@ -194,8 +199,8 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
                 f"through {meta['rapm_through_date']} "
                 f"({int(meta['rapm_excluded_possessions']):,} possessions excluded)"
             ),
+            ui.p(f"Actual stats through {actual_through}") if actual_through else None,
             ui.p(
-                f"Actual stats through {projections['actual_through']} · "
                 f"Rest-of-season projections through {projections['updated_through']}. "
                 "Est. uses a Division I prior when a player-specific forecast is unavailable."
             ) if projections else None,
@@ -300,11 +305,24 @@ def skill_columns(frame):
     return [column for column in frame.columns if column.startswith("skill_")]
 
 
+def daily_efficiency(frame):
+    return ("efficiency_through_date" in frame
+            and pd.notna(frame["efficiency_through_date"].iloc[0])
+            and all(f"actual_{stat['key']}" in frame for stat in STAT_SPECS))
+
+
+def skill_specs(frame, projections):
+    if projections:
+        return projections["stats"]
+    return STAT_SPECS if daily_efficiency(frame) else []
+
+
 def with_stat_percentiles(frame):
     projections = projections_for_season(int(frame.iloc[0]["season"]))
     directions = {column: True for column, _ in RATING_COLUMNS if column in frame}
-    if projections:
-        stats = projections["stats"]
+    stats = skill_specs(frame, projections)
+    if stats:
+        live = daily_efficiency(frame)
         keys = [f"skill_{i}" for i in range(len(stats))]
         names_and_teams = list(frame[["player_name", "team"]].itertuples(index=False, name=None))
         stat_columns = []
@@ -313,9 +331,13 @@ def with_stat_percentiles(frame):
             ("updated", [f"proj_{key}" for key in keys]),
             ("fallback", [f"est_{key}" for key in keys]),
         ):
+            if mode == "actual" and live:
+                actual = frame[[f"actual_{stat['key']}" for stat in stats]]
+                stat_columns.append(actual.apply(pd.to_numeric).set_axis(columns, axis=1))
+                continue
             values = [
-                projection_values(projections, name, team, mode) if pd.notna(name) and pd.notna(team)
-                else [None] * len(keys)
+                projection_values(projections, name, team, mode)
+                if projections and pd.notna(name) and pd.notna(team) else [None] * len(keys)
                 for name, team in names_and_teams
             ]
             stat_columns.append(pd.DataFrame(values, columns=columns, index=frame.index, dtype=float))
@@ -381,7 +403,8 @@ def sort_header(column, label, sort_column, ascending, *, definition=None):
 
 def render_ratings_board(rows, sort_column, ascending):
     projections = projections_for_season(int(rows.iloc[0]["season"]))
-    stats = projections["stats"] if projections else []
+    stats = skill_specs(rows, projections)
+    live = daily_efficiency(rows)
     keys = skill_columns(rows)
     table_class = "triton-table ratings-table--frozen" if "epm" in rows else "triton-table"
     parts = [f'<table class="{table_class}" aria-label="Player Ratings"><thead><tr>',
@@ -392,6 +415,8 @@ def render_ratings_board(rows, sort_column, ascending):
                                  definition=EPM_DEFINITION if column == "epm" else None))
     for key, stat in zip(keys, stats, strict=True):
         label, definition = STAT_HEADERS[stat["key"]]
+        if stat["key"] == "personal_tov" and live:
+            definition = "Turnovers ÷ (field goal attempts + 0.44 × free throw attempts + turnovers)"
         parts.append(sort_header(key, label, sort_column, ascending, definition=definition))
     parts.append("</tr></thead><tbody>")
     for rank, record in enumerate(rows.itertuples(index=False), start=1):

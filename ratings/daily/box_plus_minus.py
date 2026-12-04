@@ -1,7 +1,9 @@
 """Locally calculated season BPM using a college adaptation of Myers' BPM 2.0."""
 from collections import Counter, defaultdict
 from datetime import date, datetime
+from math import fsum
 
+import efficiency
 import numpy as np
 from scipy.linalg import solve
 from scipy.optimize import brentq
@@ -37,7 +39,7 @@ def complete_team_box(rows):
         raise ValueError("Makes exceed attempts")
     if any(np.any(values[minutes == 0]) for values in stats.values()):
         raise ValueError("Counting stats without playing time")
-    total_minutes = minutes.sum()
+    total_minutes = fsum(minutes)
     expected = 200 + 25 * max(round((total_minutes - 200) / 25), 0)
     if abs(total_minutes - expected) > 1.5 or np.any(minutes > expected / 5 + 0.1):
         raise ValueError("Incomplete team minutes")
@@ -138,7 +140,7 @@ def restore_mikalauskas(sides, player_id):
 
 
 def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positions=None,
-               official_scores=None):
+               official_scores=None, include_efficiency=False):
     listed_positions = listed_positions or {}
     games = defaultdict(lambda: defaultdict(list))
     mikalauskas_id = "ncaa:11641617"
@@ -193,14 +195,22 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
         matches.append((first, second, {"H": 1, "A": -1, "N": 0}[venues[0]], pace, margin))
         accepted_dates.append(played)
 
-        for team, rows, (minutes, stats) in zip((first, second), (first_box, second_box), boxes):
+        if include_efficiency:
+            team_totals = [{key: values.sum() for key, values in stats.items()} for _, stats in boxes]
+        for side, (team, rows, (minutes, stats)) in enumerate(
+                zip((first, second), (first_box, second_box), boxes)):
+            team_minutes = fsum(minutes)
             for i in np.flatnonzero(minutes > 0):
                 source_id = str(rows[i][51])
                 player_id = source_id if ":" in source_id else str(int(rows[i][51]))
                 player = totals[team][player_id]
-                player.update({stat: values[i] for stat, values in stats.items()})
-                player.update(minutes=minutes[i], possessions=pace * 5 * minutes[i] / minutes.sum(),
-                              games=1)
+                counts = {stat: values[i] for stat, values in stats.items()}
+                fraction = 5 * minutes[i] / team_minutes
+                player.update(counts)
+                player.update(minutes=minutes[i], possessions=pace * fraction, games=1)
+                if include_efficiency:
+                    efficiency.add_opportunities(player, counts, fraction, team_totals[side],
+                                                 team_totals[1 - side], FT_WEIGHT)
                 names[team, player_id] = rows[i][48]
                 last_dates[team, player_id] = played
 
@@ -232,6 +242,8 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
                 "bpm_minutes": round(float(minutes[i]), 1),
                 "bpm_last_game": last_dates[team, player_id].isoformat(),
             }
+            if include_efficiency:
+                result[player_id, team]["efficiency"] = efficiency.rates(counts)
     print(f"BPM calculated for {len(result)} players from {len(matches)}/{len(games)} games. "
           f"Exclusions {dict(rejected)}")
     return result, max(accepted_dates).isoformat()
