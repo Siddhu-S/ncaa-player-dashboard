@@ -1,4 +1,4 @@
-"""Ingest game data, recheck gaps, and publish BPM, RAPM, and EPM."""
+"""Ingest game data, recheck gaps, and publish player ratings and efficiency."""
 import argparse
 import csv
 import hashlib
@@ -30,7 +30,7 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_bo
 INPUT_RULES_VERSION = 17
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
-MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1"
+MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v1"
 
 NCAA = "https://stats.ncaa.org/contests"
 # The NCAA catalog carries an old and a corrected contest for this game.
@@ -1119,7 +1119,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
         teams[game[f"{side}_team_id"]]: game[f"{side}_score"] for side in ("home", "away")
     } for game in games}
     bpm, bpm_through = season_bpm(boxes, season, cutoff, include_box_id=True,
-                                  listed_positions=listed_positions, official_scores=official_scores)
+                                  listed_positions=listed_positions, official_scores=official_scores,
+                                  include_efficiency=True)
     rated_before_review = len(bpm)
     bpm = {key: row for key, row in bpm.items() if (row["team"], row["box_player_id"]) not in minutes_disputes}
     withheld = rated_before_review - len(bpm)
@@ -1146,7 +1147,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
     for counts in coverage.values():
         counts["missing_games"] = counts["expected_games"] - counts["included_games"]
     epm_players = sum("epm" in player["details"] for player in players)
-    snapshot_coverage = dict(coverage, epm={"rated_players": epm_players})
+    snapshot_coverage = dict(coverage, epm={"rated_players": epm_players},
+                             efficiency={"through_date": bpm_through})
     print(json.dumps(snapshot_coverage, sort_keys=True))
     summary_path = os.getenv("GITHUB_STEP_SUMMARY")
     if summary_path:

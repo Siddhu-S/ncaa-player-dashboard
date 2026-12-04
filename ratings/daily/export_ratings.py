@@ -4,9 +4,13 @@ import csv
 import io
 from pathlib import Path
 
+from efficiency import STAT_KEYS
 from ratings_store import query
 
-EXPORT_SQL = """
+EFFICIENCY_COLUMNS = ",\n           ".join(
+    f"p.details #>> '{{efficiency,{key}}}' as actual_{key}" for key in STAT_KEYS
+)
+EXPORT_SQL = f"""
 copy (
     with latest as (
         select season, through_date, coverage
@@ -18,13 +22,15 @@ copy (
            p.details->>'bpm_minutes' as bpm_minutes,
            p.details->>'rapm_possessions' as rapm_possessions,
            p.season, p.through_date,
-           s.coverage #>> '{bpm,through_date}' as bpm_through_date,
-           s.coverage #>> '{rapm,through_date}' as rapm_through_date,
-           s.coverage #>> '{bpm,expected_games}' as expected_games,
-           s.coverage #>> '{bpm,included_games}' as bpm_games_included,
-           s.coverage #>> '{rapm,included_games}' as rapm_games_included,
-           s.coverage #>> '{rapm,excluded_input_rows}' as rapm_excluded_possessions,
-           p.details->>'epm' as epm
+           s.coverage #>> '{{bpm,through_date}}' as bpm_through_date,
+           s.coverage #>> '{{rapm,through_date}}' as rapm_through_date,
+           s.coverage #>> '{{bpm,expected_games}}' as expected_games,
+           s.coverage #>> '{{bpm,included_games}}' as bpm_games_included,
+           s.coverage #>> '{{rapm,included_games}}' as rapm_games_included,
+           s.coverage #>> '{{rapm,excluded_input_rows}}' as rapm_excluded_possessions,
+           p.details->>'epm' as epm,
+           s.coverage #>> '{{efficiency,through_date}}' as efficiency_through_date,
+           {EFFICIENCY_COLUMNS}
     from latest s join ratings.player_ratings p using (season, through_date)
     where p.bpm is not null or p.rapm is not null
     order by p.team, p.player_name, p.player_key
