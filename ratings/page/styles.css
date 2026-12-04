@@ -261,3 +261,11 @@
   margin-top: 0;
   margin-inline-start: auto;
 }
+
+#ratings-tab .triton-table .ratings-games-column {
+  min-width: 3.8rem;
+  padding-inline: .45rem;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

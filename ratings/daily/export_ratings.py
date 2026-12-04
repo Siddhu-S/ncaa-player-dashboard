@@ -21,6 +21,8 @@ copy (
     select p.player_name, p.team, p.bpm, p.rapm,
            p.details->>'bpm_minutes' as bpm_minutes,
            p.details->>'rapm_possessions' as rapm_possessions,
+           p.details->>'bpm_games' as bpm_games,
+           p.details->>'rapm_games' as rapm_games,
            p.season, p.through_date,
            s.coverage #>> '{{bpm,through_date}}' as bpm_through_date,
            s.coverage #>> '{{rapm,through_date}}' as rapm_through_date,

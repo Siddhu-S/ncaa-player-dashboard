@@ -27,7 +27,7 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_bo
 
 # Increment INPUT_RULES_VERSION when validation, source selection or curated
 # corrections change. The next successful run revalidates stored games.
-INPUT_RULES_VERSION = 17
+INPUT_RULES_VERSION = 18
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
 MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v1"
@@ -426,12 +426,12 @@ def school_vote_agrees(stat, feed, school):
     return feed == school
 
 
-def majority_box(ncaa_rows, espn_rows, school_values):
+def majority_box(ncaa_rows, espn_rows, school_values, *, allow_partial=False):
     """Resolve disputed fields with two agreeing sources and preserve the vote."""
     if any(detail.endswith(" is missing from one box") for detail in box_conflicts(ncaa_rows, espn_rows)):
         raise ValueError("Source vote cannot establish the player rows")
     espn = {(row[47], row[51]): row for row in espn_rows if row[8] > 0}
-    resolved, votes = [], []
+    resolved, votes, unresolved = [], [], []
     for row in ncaa_rows:
         selected = row.copy()
         other = espn.get((row[47], row[51]))
@@ -442,21 +442,22 @@ def majority_box(ncaa_rows, espn_rows, school_values):
                 if box_values_agree(stat, ncaa, reported):
                     continue
                 school = school_values.get(player, {}).get(stat)
-                if school is None:
-                    raise ValueError(f"No third-source value for {row[48]}: {stat}")
-                supports_ncaa = school_vote_agrees(stat, ncaa, school)
-                supports_espn = school_vote_agrees(stat, reported, school)
+                supports_ncaa = school is not None and school_vote_agrees(stat, ncaa, school)
+                supports_espn = school is not None and school_vote_agrees(stat, reported, school)
                 if supports_ncaa == supports_espn:
-                    raise ValueError(f"No unique majority for {row[48]}: {stat}")
+                    if not allow_partial:
+                        raise ValueError(f"No unique majority for {row[48]}: {stat}")
+                    unresolved.append(f"{row[48]} differs in {stat}")
+                    continue
                 selected[column] = ncaa if supports_ncaa else reported
                 votes.append(dict(player_id=player, stat=stat, ncaa=ncaa, espn=reported,
                                   official_school=school, selected=selected[column],
                                   supported_source="ncaa" if supports_ncaa else "espn"))
         resolved.append(selected)
     # Keep the complete box when the votes all support the same feed.
-    if votes and all(vote["supported_source"] == "espn" for vote in votes):
-        return espn_rows, votes
-    return resolved, votes
+    if not unresolved and votes and all(vote["supported_source"] == "espn" for vote in votes):
+        return espn_rows, votes, unresolved
+    return resolved, votes, unresolved
 
 
 def replay_minutes(summary, event, *, corroboration_only=False):
@@ -834,7 +835,10 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                 }
             except (KeyError, TypeError, ValueError):
                 pass
-        if gid not in observations or not candidates:
+        feed_conflicts = box_conflicts(candidates["ncaa"], candidates["espn"]) if len(candidates) == 2 else []
+        school = SCHOOL_BOX_EVIDENCE.get(event)
+        discovered_school = False
+        if gid not in observations or not candidates or (feed_conflicts and not school):
             espn_identities = espn_box_identities(summary, aliases)
             for url in candidate_urls(game, teams, school_urls.get(event, ()), schedules):
                 evidence.setdefault("school_gamebook_urls", []).append(url)
@@ -861,6 +865,10 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                     continue
                 if not candidates:
                     candidates["official_school_gamebook"] = school_box_rows
+                if feed_conflicts and not school:
+                    school = (url, {player: dict(stats, minutes=minutes)
+                                    for _, _, player, minutes, stats in school_rows})
+                    discovered_school = True
                 if roster_matches:
                     evidence["school_roster_matches"] = roster_matches
                 if zero_clock_fouls:
@@ -878,25 +886,26 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                 evidence["source_urls"] = sorted(set(evidence["source_urls"]) | {url})
                 if gid in observations or school_lineups is not None:
                     break
-        conflicts = box_conflicts(*candidates.values()) if len(candidates) == 2 else []
+        conflicts = feed_conflicts
         reported_conflicts = conflicts
-        school = SCHOOL_BOX_EVIDENCE.get(event)
         majority = None
         if conflicts and school:
             url, school_values = school
             evidence["source_urls"] = sorted(set(evidence["source_urls"]) | {url})
             sources[gid].append(dict(provider="official_school_box", provider_game_id=event, url=url))
             try:
-                resolved, votes = majority_box(candidates["ncaa"], candidates["espn"], school_values)
-                candidates["source_majority"] = valid_box(resolved, game, teams)
-                majority = {"url": url, "votes": votes}
-                conflicts = []
+                resolved, votes, unresolved = majority_box(
+                    candidates["ncaa"], candidates["espn"], school_values, allow_partial=discovered_school)
+                if votes:
+                    candidates["source_majority"] = valid_box(resolved, game, teams)
+                    majority = {"url": url, "votes": votes}
+                    conflicts = unresolved
             except ValueError as error:
                 majority = {"url": url, "error": str(error)}
         minutes_review = None
         replay_used = False
         timing_verified = False
-        if summary and neutral is not None and (conflicts or not candidates):
+        if summary and neutral is not None and ((conflicts and not majority) or not candidates):
             try:
                 played_minutes = replay_minutes(summary, event)
                 replayed_box = valid_box(
@@ -989,15 +998,18 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
         if replay_used:
             box_evidence["minutes_source"] = "espn_play_by_play"
         minutes_disputes = (box_minutes_disputes(candidates["ncaa"], unvalidated.get("espn", []))
-                            if chosen == "ncaa" and chosen in candidates and not timing_verified else [])
+                            if chosen in {"ncaa", "source_majority"} and not timing_verified else [])
+        verified_minutes = {vote["player_id"] for vote in (majority or {}).get("votes", ())
+                            if vote["stat"] == "minutes"}
+        minutes_disputes = [pair for pair in minutes_disputes if pair[1].removeprefix("ncaa:") not in verified_minutes]
         if chosen == "ncaa" and download_error:
             bpm = decision([], box_evidence, stamp, reason="ESPN box unavailable for minutes cross-check")
         elif conflicts or minutes_disputes:
             # Keep the validated NCAA box in coverage and flag unresolved player
             # minutes before the published ratings are fit.
-            bpm = decision(candidates["ncaa"], dict(box_evidence, selected="ncaa",
+            bpm = decision(candidates[chosen], dict(box_evidence, selected=chosen,
                            selection_method="validated_source_default", minutes_disputes=minutes_disputes), stamp,
-                           reason="Validated NCAA box used pending corroboration", review=True)
+                           reason="Box score has fields awaiting corroboration", review=True)
         elif chosen in candidates:
             rows = candidates[chosen]
             if event in FINAL_STINT_SECONDS and gid in observations:
