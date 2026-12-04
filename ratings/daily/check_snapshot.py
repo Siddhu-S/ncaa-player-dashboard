@@ -1,0 +1,40 @@
+"""Check whether the scheduled Ratings job still needs to publish."""
+import csv
+import io
+import os
+import sys
+from datetime import date, datetime, timedelta
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+CSV_URL = "https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv"
+PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+def published_cutoff():
+    # Use a separate cache key on each scheduled run and retry.
+    run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+    request = Request(f"{CSV_URL}?run={run_id}-{attempt}", headers={"Cache-Control": "no-cache"})
+    with urlopen(request, timeout=15) as response:
+        row = next(csv.DictReader(io.TextIOWrapper(response, encoding="utf-8")), {})
+    # A current feed must contain both the player ratings and the efficiency snapshot.
+    if not row.get("efficiency_through_date"):
+        return None
+    date.fromisoformat(row["efficiency_through_date"])
+    return date.fromisoformat(row["through_date"])
+
+
+def main():
+    expected = datetime.now(PACIFIC).date() - timedelta(days=1)
+    try:
+        actual = published_cutoff()
+    except (OSError, KeyError, TypeError, ValueError, csv.Error) as error:
+        print(f"Unable to verify the public Ratings cutoff: {error}", file=sys.stderr)
+        actual = None
+    print(f"Published Ratings cutoff: {actual or 'unavailable'}. Expected: {expected}.", file=sys.stderr)
+    print("true" if actual is not None and actual >= expected else "false")
+
+
+if __name__ == "__main__":
+    main()
