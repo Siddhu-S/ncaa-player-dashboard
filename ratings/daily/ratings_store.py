@@ -34,13 +34,16 @@ def records(table, values, conflict=""):
 
 def game_batch(game, sources, metrics, run_id, stamp):
     season, game_key = game["season"], game["game_key"]
+    # Several validation checks can cite the same provider game. Match the
+    # database key so this batch updates each source row at most once.
+    sources_by_key = {(source["provider"], source["provider_game_id"]): source for source in sources}
     sql = [
         "begin;",
         f"select pg_advisory_xact_lock({season}, hashtext({payload(game_key)} #>> '{{}}'));",
         records("games", [game], """on conflict (season,game_key) do update set
           game_date=excluded.game_date, home_score=excluded.home_score, away_score=excluded.away_score"""),
         records("game_sources", [dict(source, season=season, game_key=game_key, fetched_at=stamp)
-                                  for source in sources],
+                                  for source in sources_by_key.values()],
                 """on conflict (season,provider,provider_game_id) do update set
                    fetched_at=excluded.fetched_at, url=excluded.url
                    where ratings.game_sources.game_key=excluded.game_key"""),
