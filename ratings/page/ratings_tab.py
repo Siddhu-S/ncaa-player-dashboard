@@ -33,6 +33,8 @@ EPM_DEFINITION = (
 )
 LOWER_IS_BETTER = {"tov", "personal_tov", "foul"}
 SAMPLE_COLUMNS = ("bpm_minutes", "rapm_possessions")
+GAME_COLUMNS = ("bpm_games", "rapm_games")
+GAMES_DEFINITION = "Games used for BPM and RAPM. When counts differ, the first number is BPM."
 BOARD_LENGTHS = {"100": "100", "250": "250", "500": "500", "0": "All"}
 COVERAGE_COLUMNS = {
     "season", "through_date", "bpm_through_date", "rapm_through_date", "expected_games",
@@ -118,6 +120,10 @@ def read_ratings(raw):
         raise ValueError("Ratings CSV is empty or has missing columns")
     for column in ("bpm", "rapm", "bpm_minutes", "rapm_possessions"):
         frame[column] = pd.to_numeric(frame[column])
+    if any(column in frame for column in GAME_COLUMNS):
+        for column in GAME_COLUMNS:
+            frame[column] = pd.to_numeric(frame.get(column, pd.Series(index=frame.index, dtype=float)))
+        frame["games"] = frame["bpm_games"].combine_first(frame["rapm_games"])
     if "epm" in frame:
         frame["epm"] = pd.to_numeric(frame["epm"], errors="coerce")
         if not frame["epm"].notna().any():
@@ -149,7 +155,7 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
         frame = stats_board()
         if frame is None or column not in frame:
             return
-        if column not in dict(PLAYER_COLUMNS) and column not in skill_columns(frame):
+        if column not in dict(PLAYER_COLUMNS) and column != "games" and column not in skill_columns(frame):
             return
         current, ascending = sort.get()
         sort.set((column, not ascending if column == current else column in {"player_name", "team"}))
@@ -394,6 +400,8 @@ def sort_header(column, label, sort_column, ascending, *, definition=None):
     cell_class = ""
     if column in dict(RATING_COLUMNS):
         cell_class = f' class="{impact_classes(column)}"'
+    elif column == "games":
+        cell_class = ' class="ratings-games-column"'
     click = f"Shiny.setInputValue('ratings_sort_click','{column}',{{priority:'event'}})"
     title = f' title="{html.escape(definition, quote=True)}"' if definition else ""
     return (f'<th scope="col"{cell_class}{sort_attr}{title}>'
@@ -413,6 +421,9 @@ def render_ratings_board(rows, sort_column, ascending):
     for column, label in (*IDENTITY_COLUMNS, *rating_columns):
         parts.append(sort_header(column, label, sort_column, ascending,
                                  definition=EPM_DEFINITION if column == "epm" else None))
+    show_games = "games" in rows
+    if show_games:
+        parts.append(sort_header("games", "Games", sort_column, ascending, definition=GAMES_DEFINITION))
     for key, stat in zip(keys, stats, strict=True):
         label, definition = STAT_HEADERS[stat["key"]]
         if stat["key"] == "personal_tov" and live:
@@ -434,6 +445,12 @@ def render_ratings_board(rows, sort_column, ascending):
             value = getattr(record, column)
             parts.append(stat_cell(f"{value:+.2f}" if pd.notna(value) else "",
                                    getattr(record, f"pct_{column}"), rating=column))
+        if show_games:
+            bpm_games = f"{int(record.bpm_games):,}" if pd.notna(record.bpm_games) else "—"
+            rapm_games = f"{int(record.rapm_games):,}" if pd.notna(record.rapm_games) else "—"
+            games = bpm_games if bpm_games == rapm_games else f"{bpm_games} / {rapm_games}"
+            details = f"BPM games: {bpm_games}. RAPM games: {rapm_games}."
+            parts.append(f'<td class="ratings-games-column" title="{details}">{games}</td>')
         for key, stat in zip(keys, stats, strict=True):
             value = format_projection(getattr(record, key), stat)
             projection = format_projection(getattr(record, f"proj_{key}"), stat)
