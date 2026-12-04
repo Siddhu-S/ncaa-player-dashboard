@@ -426,7 +426,7 @@ def school_vote_agrees(stat, feed, school):
     return feed == school
 
 
-def majority_box(ncaa_rows, espn_rows, school_values, *, allow_partial=False):
+def majority_box(ncaa_rows, espn_rows, school_values, *, allow_partial=False, keep_ncaa_minutes=False):
     """Resolve disputed fields with two agreeing sources and preserve the vote."""
     if any(detail.endswith(" is missing from one box") for detail in box_conflicts(ncaa_rows, espn_rows)):
         raise ValueError("Source vote cannot establish the player rows")
@@ -440,6 +440,9 @@ def majority_box(ncaa_rows, espn_rows, school_values, *, allow_partial=False):
             for stat, column in BOX_VOTE_COLUMNS.items():
                 ncaa, reported = row[column], other[column]
                 if box_values_agree(stat, ncaa, reported):
+                    continue
+                if keep_ncaa_minutes and stat == "minutes":
+                    unresolved.append(f"{row[48]} differs in minutes")
                     continue
                 school = school_values.get(player, {}).get(stat)
                 supports_ncaa = school is not None and school_vote_agrees(stat, ncaa, school)
@@ -897,9 +900,21 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
                 resolved, votes, unresolved = majority_box(
                     candidates["ncaa"], candidates["espn"], school_values, allow_partial=discovered_school)
                 if votes:
-                    candidates["source_majority"] = valid_box(resolved, game, teams)
-                    majority = {"url": url, "votes": votes}
-                    conflicts = unresolved
+                    try:
+                        checked = valid_box(resolved, game, teams)
+                    except ValueError:
+                        if not discovered_school or not any(vote["stat"] == "minutes" for vote in votes):
+                            raise
+                        # Mixed source minutes can fail the team-minute check
+                        # even when the independent counting-stat votes are sound.
+                        resolved, votes, unresolved = majority_box(
+                            candidates["ncaa"], candidates["espn"], school_values,
+                            allow_partial=True, keep_ncaa_minutes=True)
+                        checked = valid_box(resolved, game, teams)
+                    if votes:
+                        candidates["source_majority"] = checked
+                        majority = {"url": url, "votes": votes}
+                        conflicts = unresolved
             except ValueError as error:
                 majority = {"url": url, "error": str(error)}
         minutes_review = None
