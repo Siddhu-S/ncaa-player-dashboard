@@ -6,7 +6,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
-from itertools import groupby, pairwise
+from itertools import groupby
 from pathlib import Path
 
 from player_ratings import ROOT, feed_rows, game_logs, key, roster_jersey_ids, roster_jersey_player, unique
@@ -511,16 +511,25 @@ def short_stint_minutes(plays, team, player):
 
 
 def remove_zero_time_substitutions(plays, players):
-    # Adjacent in/out records for an athlete excluded from the box do not
-    # change a lineup if no game time or basketball action separates them.
-    appearances = Counter((play.team, play.player) for play in plays if play.player)
+    # Other substitutions can be logged between a DNP player's in/out pair.
+    # Ignore the pair only if the entire batch is at the same stoppage.
+    unboxed_appearances = defaultdict(list)
+    for index, play in enumerate(plays):
+        actor = play.team, play.player
+        if play.player and actor not in players:
+            unboxed_appearances[actor].append(index)
+
     ignored = set()
-    for index, (entry, exit) in enumerate(pairwise(plays)):
-        actor = entry.team, entry.player
-        if (entry.player and entry.kind == "in" and exit.kind == "out"
-                and actor not in players and appearances[actor] == 2
-                and (entry.period, entry.clock, *actor) == (exit.period, exit.clock, exit.team, exit.player)):
-            ignored.update((index, index + 1))
+    for appearances in unboxed_appearances.values():
+        if len(appearances) != 2:
+            continue
+        entry_index, exit_index = appearances
+        entry, exit = plays[entry_index], plays[exit_index]
+        if (entry.kind, exit.kind) != ("in", "out"):
+            continue
+        if all(play.kind in {"in", "out"} and (play.period, play.clock) == (entry.period, entry.clock)
+               for play in plays[entry_index:exit_index + 1]):
+            ignored.update((entry_index, exit_index))
     return [play for index, play in enumerate(plays) if index not in ignored]
 
 
