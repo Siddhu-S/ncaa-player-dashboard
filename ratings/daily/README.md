@@ -1,7 +1,12 @@
 # Daily BPM, RAPM, and EPM
 
-The data job runs at 7:30 a.m. Pacific on the default branch. A pull request
-runs a calculation without a database connection. Production runs require
+The data job is scheduled for 6:30 a.m. Pacific on the default branch, with
+an 8:17 a.m. Pacific catch-up trigger. Each scheduled run reads the public CSV
+and skips calculation if the ratings and efficiency feed already covers the
+previous Pacific calendar day. When the cutoff cannot be verified, the job
+attempts a normal refresh. Manual dispatch runs the refresh directly. Pull
+requests run a calculation without a database connection in a separate
+concurrency group. Production runs require
 the Actions secret `RATINGS_DATABASE_URL`, a TLS-enabled Supabase session
 pooler URI for an approved `ratings_writer` login. Provision its privileges
 with [ratings_writer_grants.sql](sql/ratings_writer_grants.sql) after the
