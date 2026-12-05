@@ -47,9 +47,9 @@ def ratings_filter(control):
     return ui.div({"class": "triton-filter-field"}, control)
 
 
-def ratings_tab_ui():
+def ratings_tab_ui(*, selected=False):
     return ui.div(
-        {"id": "ratings-tab", "class": "tab-panel"},
+        {"id": "ratings-tab", "class": "tab-panel active" if selected else "tab-panel"},
         ui.div(
             {"class": "triton-shell"},
             ui.div(
