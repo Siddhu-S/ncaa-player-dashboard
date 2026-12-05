@@ -70,6 +70,8 @@ def main():
     parser.add_argument("ratings", type=Path)
     parser.add_argument("--current", type=Path, default=SNAPSHOT_PATH)
     parser.add_argument("--target", action="store_true", help="Print the season and cutoff when a refresh is due")
+    parser.add_argument("--verify-workspace", action="store_true",
+                        help="Allow a test build at the current cutoff")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--rosters", type=Path)
     parser.add_argument("--teams", type=Path)
@@ -81,7 +83,8 @@ def main():
     season, cutoff, expected = ratings_coverage(args.ratings)
     if season != SEASON:
         raise ValueError(f"The fitted projection exporter supports season {SEASON}, not {season}")
-    if snapshot_cutoff(args.current) >= (season, cutoff):
+    current = snapshot_cutoff(args.current)
+    if current > (season, cutoff) or (current == (season, cutoff) and not args.verify_workspace):
         return
     if args.target:
         print(season, cutoff.isoformat())

@@ -66,3 +66,10 @@ Set the repository secret `PROJECTION_WORKSPACE_URL`, the repository variable
 the secret `PROJECTION_WORKSPACE_TOKEN`. The download and model run use
 read-only GitHub permissions. The publication job receives only the two
 validated dashboard snapshots.
+
+The production bundle is in the private Supabase Storage bucket
+`private-projection-models`. The `projection-model-bundle` Edge Function gives
+the forecast job a short-lived download URL for that single object. Deploy
+the function with the SHA-256 digest of the bearer's token and store the token
+itself as `PROJECTION_WORKSPACE_TOKEN` in GitHub. A manual workflow run with
+`verify_workspace` enabled rebuilds both forecasts without publishing.
