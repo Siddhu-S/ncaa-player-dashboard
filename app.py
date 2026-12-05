@@ -5542,7 +5542,7 @@ app_ui = ui.page_fluid(
                             .get(str(D1_CURRENT_SEASON), {}),
                             separators=(",", ":"),
                         ),
-                        "data-src": "lineup/index.html?v=20261204b",
+                        "data-src": "lineup/index.html?v=20261204c",
                     },
                     id="ucsd-lineup-frame",
                     title="UCSD lineup predictor",
