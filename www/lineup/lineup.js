@@ -504,7 +504,7 @@ function renderLineup() {
       const badge = row.querySelector('.p-bpr');
       const hasRating = Number.isFinite(rating);
       badge.textContent = formatImpact(rating);
-      badge.title = hasRating ? 'Score' : 'Score unavailable for this player';
+      badge.title = hasRating ? ratingMetric.toUpperCase() : ratingMetric.toUpperCase() + ' unavailable';
       badge.className = 'p-bpr ' + (rating >= 3 ? 'c-gold' : !hasRating || rating >= 0 ? 'c-muted' : 'c-red');
       row.querySelector('.p-ts').textContent = `TS% ${p.ts.toFixed(1)}`;
       row.className = inSlot
@@ -876,7 +876,8 @@ function totalColor(total) {
 }
 
 function bprColor(player) {
-  const b = getEffectiveBpm(player);
+  const b = playerImpactScore(player);
+  if (!Number.isFinite(b)) return 'var(--muted)';
   return b >= 3 ? 'var(--green)' : b >= 1 ? 'var(--gold)' : b >= 0 ? 'var(--muted)' : 'var(--red)';
 }
 
@@ -902,8 +903,7 @@ function renderMinutesSummary() {
     const pct = Math.round((totalMin / 40) * 100);
     const minColor = totalMin >= 30 ? 'var(--green)' : totalMin >= 18 ? 'var(--gold)' : 'var(--muted)';
     const barPct = Math.min(100, (totalMin / 40) * 100);
-    const effBpr = getEffectiveBpm(p);
-    const bprC = effBpr >= 2 ? 'var(--green)' : effBpr >= 0 ? 'var(--gold)' : 'var(--red)';
+    const bprC = bprColor(p);
     html += '<div style="background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:10px 12px;">'
       + '<div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">'
       + '<div style="font-family:\'Bebas Neue\',sans-serif; font-size:14px; color:' + bprC + '; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + htmlEscape(shortName(p)) + '</div>'
@@ -980,7 +980,7 @@ function renderBench() {
       <div style="display:flex; align-items:center; gap:6px; margin-bottom:5px;">
         <div style="font-size:8px; letter-spacing:0.15em; text-transform:uppercase; color:var(--muted); width:42px; flex-shrink:0;">START</div>
         <div style="font-family:'Bebas Neue',sans-serif; font-size:14px; color:${bprColor(starter)}; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${starter.name.split(' ').pop()}</div>
-        <div style="font-size:9px; color:var(--muted);">${getEffectiveBpm(starter) > 0 ? '+' : ''}${getEffectiveBpm(starter)}</div>
+        <div style="font-size:9px; color:var(--muted);">${formatImpact(playerImpactScore(starter))}</div>
       </div>
       <div style="display:flex; align-items:center; gap:6px;">
         <input type="range" class="minutes-slider" min="0" max="40" value="${starterMin}"
@@ -997,7 +997,6 @@ function renderBench() {
       const spot   = spots[b];
       const player = spot.id ? PLAYERS[spot.id] : null;
       const bprC   = player ? bprColor(player) : 'var(--muted)';
-      const effBpr = player ? getEffectiveBpm(player) : 0;
 
       // Build options: all players, mark starters with ★
       const opts = `<option value="">— Bench ${b+1} —</option>` +
@@ -1008,7 +1007,7 @@ function renderBench() {
           if (usedElsewhere) return '';
           const bp      = PLAYERS[bid];
           const isStart = lineup.includes(bid);
-          const label   = (isStart ? '★ ' : '') + bp.name.split(' ').pop() + ` (${getEffectiveBpm(bp) > 0 ? '+' : ''}${getEffectiveBpm(bp)})`;
+          const label   = (isStart ? '★ ' : '') + bp.name.split(' ').pop() + ` (${formatImpact(playerImpactScore(bp))})`;
           return `<option value="${bid}" ${spot.id === bid ? 'selected' : ''}>${htmlEscape(label)}</option>`;
         }).join('');
 
@@ -1065,8 +1064,7 @@ function renderBench() {
       const pct = Math.round((totalMin / 40) * 100); // % of a full game
       const minColor = totalMin >= 30 ? 'var(--green)' : totalMin >= 18 ? 'var(--gold)' : 'var(--muted)';
       const barPct = Math.min(100, (totalMin / 40) * 100);
-      const effBpr = getEffectiveBpm(p);
-      const bprC = effBpr >= 2 ? 'var(--green)' : effBpr >= 0 ? 'var(--gold)' : 'var(--red)';
+      const bprC = bprColor(p);
 
       html += `
         <div style="background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:10px 12px;">
@@ -1190,7 +1188,7 @@ function refreshPositionTotalInline(slotIdx) {
     gtEl.style.color = grand === 200 ? 'var(--green)' : grand > 200 ? 'var(--red)' : 'var(--gold)';
   }
 
-  // Update rotation BPM live as minutes change
+  // Update the rotation score as minutes change
   updateRatings();
 }
 
@@ -1213,7 +1211,7 @@ function openDrawer(id) {
   document.getElementById('drawer-tag').textContent = `#${p.num} · ${p.pos} · ${p.yr} · ${p.ht}`;
   document.getElementById('drawer-name').textContent = p.name;
   document.getElementById('drawer-sub').textContent =
-    `Score ${formatImpact(playerImpactScore(p))} · TS% ${p.ts} · USG% ${p.usg}`;
+    `${ratingMetric.toUpperCase()} ${formatImpact(playerImpactScore(p))} · TS% ${p.ts} · USG% ${p.usg}`;
   (function(){
     const el = document.getElementById('drawer-teamctx');
     if (!el) return;
@@ -1233,6 +1231,7 @@ function openDrawer(id) {
       + '</div>';
   })();
   document.getElementById('drawer-stats').innerHTML = `
+    <div class="ds-cell"><div class="ds-label">2026–27 EPM</div><div class="ds-val">${formatImpact(currentImpact(p)?.epm)}</div></div>
     <div class="ds-cell"><div class="ds-label">2025–26 BPM</div><div class="ds-val">${formatImpact(bpm.prior)}</div></div>
     <div class="ds-cell"><div class="ds-label">2026–27 BPM</div><div class="ds-val">${formatImpact(bpm.current)}</div></div>
     <div class="ds-cell"><div class="ds-label">Blended BPM</div><div class="ds-val">${formatImpact(bpm.value)}</div></div>
@@ -1419,10 +1418,6 @@ function renderStandingsTable() {
     minMax[c.key] = { min: Math.min(...vals), max: Math.max(...vals) };
   });
 
-  // Good direction per stat
-  const higherBetter = { netrtg: true, ortg: true, oe: true, efgO: true, toO: false, orbO: true, threeO: true, threeD: false, adjT: null };
-  const lowerBetter  = { drtg: true, de: true, efgD: true, threeD: true };
-
   BW_STANDINGS.forEach(t => {
     const isUCSD = t.highlight;
     const isProj = t.projection;
@@ -1452,26 +1447,7 @@ function renderStandingsTable() {
 
       const fw = ((isUCSD || isProj) && c.key === 'team') ? '500' : '400';
       const italic = isProj ? 'font-style:italic;' : '';
-      let cellContent = dispVal;
-      // Show BPM next to record column
-      if (c.key === 'conf' && t.bpm !== undefined) {
-        const bpmSign = t.bpm >= 0 ? '+' : '';
-        const bpmCol  = t.bpm >= 5 ? 'var(--green)' : t.bpm >= 2 ? 'var(--gold)' : t.bpm >= 0 ? 'var(--muted)' : 'var(--red)';
-        cellContent = dispVal + `<span style="font-size:9px;color:${bpmCol};margin-left:4px;">${bpmSign}${t.bpm.toFixed(1)}</span>`;
-      }
-      // For UCSD projected row — show live BPM
-      if (c.key === 'conf' && t.projection) {
-        const liveBPM = window._liveBPM !== undefined ? window._liveBPM : '—';
-        const bpmSign = typeof liveBPM === 'number' && liveBPM >= 0 ? '+' : '';
-        const bpmCol  = typeof liveBPM === 'number' ? (liveBPM >= 5 ? 'var(--green)' : liveBPM >= 2 ? 'var(--gold)' : liveBPM >= 0 ? 'var(--muted)' : 'var(--red)') : 'var(--muted)';
-        const bpmStr  = typeof liveBPM === 'number' ? bpmSign + liveBPM.toFixed(1) : liveBPM;
-        cellContent = dispVal + `<span style="font-size:9px;color:${bpmCol};margin-left:4px;">${bpmStr}</span>`;
-      }
-      // For UCSD actual row — show actual BPM
-      if (c.key === 'conf' && t.highlight) {
-        cellContent = dispVal + `<span style="font-size:9px;color:var(--gold);margin-left:4px;">+5.4</span>`;
-      }
-      html += `<div style="width:${c.w};font-size:10px;color:${cellColor};flex-shrink:0;padding-right:6px;font-weight:${fw};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${italic}">${cellContent}</div>`;
+      html += `<div style="width:${c.w};font-size:10px;color:${cellColor};flex-shrink:0;padding-right:6px;font-weight:${fw};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${italic}">${dispVal ?? '—'}</div>`;
     });
     html += `</div>`;
   });
@@ -2114,10 +2090,8 @@ function nmRenderMinutesSummary(filled, totalMins) {
     const p = x.p;
     const pct  = Math.round((x.m / 200) * 100);
     const barW = Math.round((x.m / 40) * 100);
-    const eff = getEffectiveBpm(p);
-    const bpmColor = eff >= 2 ? 'var(--green)' : eff >= 0 ? 'var(--gold)' : eff >= -1.5 ? 'var(--muted)' : 'var(--red)';
+    const impact = playerImpactScore(p);
     const lastName = p.name.split(' ').pop();
-    const sign = eff >= 0 ? '+' : '';
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;width:100%;padding:3px 0;border-bottom:1px solid var(--border)';
     row.innerHTML = [
@@ -2128,7 +2102,7 @@ function nmRenderMinutesSummary(filled, totalMins) {
       '<span style="width:40px;font-size:14px;font-family:var(--font-heading,sans-serif);text-align:right;flex-shrink:0">'
         + x.m + '<span style="font-size:8px;color:var(--muted)"> min</span></span>',
       '<span style="width:28px;font-size:8px;color:var(--muted);text-align:right;flex-shrink:0">' + pct + '%</span>',
-      '<span style="width:42px;font-size:10px;text-align:right;flex-shrink:0;color:' + bpmColor + '">' + sign + eff.toFixed(1) + '</span>'
+      '<span style="width:42px;font-size:10px;text-align:right;flex-shrink:0;color:' + bprColor(p) + '">' + formatImpact(impact) + '</span>'
     ].join('');
     return row.outerHTML;
   });
@@ -2148,6 +2122,8 @@ function switchTab(tab) {
   document.querySelector(`.tab-btn[onclick*="'${tab}'"]`).classList.add('active');
   document.getElementById('tab-' + tab).classList.add('active');
   document.getElementById('lineup-score-controls').hidden = tab !== 'standard' && tab !== 'nineman';
+  document.getElementById('conference-rankings').hidden = tab !== 'standard' && tab !== 'nineman';
+  if (tab === 'standard') renderLineup();
   if (tab === 'nineman') { nmRender(); nmUpdateStats(); }
   if (tab === 'season') { renderSeason(); renderGames(); }
   if (tab === 'portal') renderPortal();
@@ -2438,19 +2414,21 @@ function renderPortal() {
   const search  = (document.getElementById('portal-search')?.value || '').toLowerCase();
   const conf    = document.getElementById('portal-conf')?.value || '';
   const yr      = document.getElementById('portal-yr')?.value || '';
-  const sortKey = document.getElementById('portal-sort')?.value || 'bpm';
-  const minBpm  = parseFloat(document.getElementById('portal-min-bpm')?.value ?? -99);
+  const sortKey = document.getElementById('portal-sort')?.value || 'epm';
+  const minEpm  = parseFloat(document.getElementById('portal-min-epm')?.value);
 
   const filtered = PORTAL_PLAYERS.filter(p => {
     if (conf && p.conf !== conf) return false;
     if (yr   && p.yr   !== yr)   return false;
-    if (getEffectiveBpm(p) < minBpm) return false;
+    const epm = currentImpact(p)?.epm;
+    if (Number.isFinite(minEpm) && (!Number.isFinite(epm) || epm < minEpm)) return false;
     if (search && !p.name.toLowerCase().includes(search) && !p.team.toLowerCase().includes(search)) return false;
     return true;
   });
 
   const sortValue = player => {
     let value = player[sortKey];
+    if (sortKey === 'epm') value = currentImpact(player)?.epm;
     if (sortKey === 'bpm') value = getEffectiveBpm(player);
     if (sortKey === 'rapm') value = lineupRapm(player);
     if (!Number.isFinite(value)) return -Infinity;
@@ -2465,15 +2443,15 @@ function renderPortal() {
   if (!list) return;
 
   list.innerHTML = filtered.map(p => {
-    const bpm = getEffectiveBpm(p);
-    const bpmColor = bpm >= 3 ? 'var(--green)' : bpm >= 0 ? 'var(--gold)' : 'var(--muted)';
+    const epm = currentImpact(p)?.epm;
+    const epmColor = epm >= 3 ? 'var(--green)' : epm >= 0 ? 'var(--gold)' : 'var(--muted)';
     const drtgColor = p.indDrtg <= 101 ? 'var(--green)' : p.indDrtg <= 104 ? 'var(--gold)' : 'var(--muted)';
     return '<div class="portal-row" draggable="true"'
       + ` data-id="${p.id}" ondragstart="dragStart(event, '${p.id}')" ondragend="dragEnd(event)">`
 
       + '<div class="portal-name">' + htmlEscape(p.name) + '</div>'
       + '<div class="portal-team">' + htmlEscape(p.team) + '<br><span style="color:var(--muted);font-size:8px;">' + htmlEscape(p.conf) + ' · ' + htmlEscape(p.yr) + ' · ' + htmlEscape(p.ht) + '</span></div>'
-      + '<div style="width:70px;font-size:18px;color:' + bpmColor + ';text-align:right;flex-shrink:0">' + formatImpact(bpm) + '<div style="font-size:7px;color:var(--muted)">BPM</div></div>'
+      + '<div style="width:70px;font-size:18px;color:' + epmColor + ';text-align:right;flex-shrink:0">' + formatImpact(epm) + '<div style="font-size:7px;color:var(--muted)">EPM</div></div>'
       + '<div style="width:52px;font-size:10px;color:var(--gold);text-align:right;flex-shrink:0;">' + formatImpact(lineupRapm(p)) + '<div style="font-size:7px;color:var(--muted);">RAPM</div></div>'
       + '<div style="width:48px;font-size:10px;text-align:right;flex-shrink:0;">' + p.ts.toFixed(1) + '%<div style="font-size:7px;color:var(--muted);">TS%</div></div>'
       + '<div style="width:48px;font-size:10px;text-align:right;flex-shrink:0;">' + p.threePct.toFixed(1) + '%<div style="font-size:7px;color:var(--muted);">3PT%</div></div>'
@@ -2526,11 +2504,10 @@ const HISTORICAL_ROTATIONS = {
   ],
 };
 const RATING_WEIGHTS = {
-  'metric-weight': { key: 'ucsd_rating_metric_weight_2627', from: 'BPM', to: 'RAPM' },
   'season-weight': { key: 'ucsd_rating_season_weight_2627', from: '2025–26', to: '2026–27' },
 };
 const RATINGS_CSV = 'https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv';
-let ratingMetricWeight = 0;
+let ratingMetric = 'epm';
 let ratingSeasonWeight = 0.25;
 const LIVE_METRIC_WEIGHTS = { epm: 'rapm_possessions', bpm: 'bpm_minutes', rapm: 'rapm_possessions' };
 const LIVE_CONFERENCES = ['Big West', 'West Coast'];
@@ -2563,7 +2540,7 @@ function readLiveRatings(csv) {
   const ratings = new Map(), cutoffs = { epm: '', bpm: '', rapm: '' };
   for (const row of rows) {
     if (row[cols.season] !== '2027' || !row[cols.player_name] || !row[cols.team]) continue;
-    const record = { team: row[cols.team], weights: {} };
+    const record = { team: row[cols.team], games: Number(row[cols.team_games]) || null, weights: {} };
     for (const [metric, weight] of Object.entries(LIVE_METRIC_WEIGHTS)) {
       const value = row[cols[metric]]?.trim();
       if (!value || !Number.isFinite(Number(value))) continue;
@@ -2592,7 +2569,7 @@ function buildConferenceBenchmarks(ratings, conferences) {
     for (const metric of Object.keys(LIVE_METRIC_WEIGHTS)) {
       const weight = row.weights[metric];
       if (!Number.isFinite(row[metric]) || weight <= 0) continue;
-      totals[metric] ??= { weight: 0, points: 0 };
+      totals[metric] ??= { weight: 0, points: 0, games: row.games };
       totals[metric].weight += weight;
       totals[metric].points += weight * row[metric];
     }
@@ -2602,15 +2579,78 @@ function buildConferenceBenchmarks(ratings, conferences) {
     return [conference, Object.fromEntries(Object.keys(LIVE_METRIC_WEIGHTS).map(metric => {
       const scores = schools.flatMap(team => {
         const total = teams.get(team)?.[metric];
-        return total ? [{ team, score: 5 * total.points / total.weight }] : [];
+        return total ? [{ team, games: total.games, score: 5 * total.points / total.weight }] : [];
       }).sort((a, b) => b.score - a.score);
       return [metric, { scores, expected: schools.length }];
     }))];
   }));
 }
 
+function liveLineupScore(entries, metric, scale = 5) {
+  const active = entries.filter(([player, weight]) => player && weight > 0);
+  const rated = active
+    .map(([player, weight]) => ({ value: currentImpact(player)?.[metric], weight }))
+    .filter(({ value }) => Number.isFinite(value));
+  const score = active.length && active.length === rated.length
+    ? scale * rated.reduce((sum, row) => sum + row.value * row.weight, 0) /
+      rated.reduce((sum, row) => sum + row.weight, 0)
+    : null;
+  return { score, rated: rated.length, players: active.length };
+}
+
+function selectedConferenceBenchmark() {
+  const conference = forecastConference === 'wcc' ? 'West Coast' : 'Big West';
+  return conferenceBenchmarks[conference]?.[ratingMetric] ?? { scores: [], expected: 0 };
+}
+
+function liveConferenceRank(score, scores) {
+  if (!Number.isFinite(score) || !scores.length) return null;
+  const otherTeams = scores.filter(row => row.team !== 'UC San Diego');
+  const rank = 1 + otherTeams.filter(row => Number(row.score.toFixed(1)) > Number(score.toFixed(1))).length;
+  const field = otherTeams.length + 1;
+  const tier = rank === 1 ? 'Leader' : rank <= 3 ? 'Top 3'
+    : rank <= Math.ceil(field / 2) ? 'Top half' : 'Bottom half';
+  return { rank, field, tier };
+}
+
+function renderLiveStandings(selection, panel) {
+  if (!document.getElementById(panel === 'nm' ? 'tab-nineman' : 'tab-standard').classList.contains('active')) return;
+  const label = ratingMetric.toUpperCase();
+  const conference = forecastConference === 'wcc' ? 'WCC' : 'Big West';
+  document.getElementById('conference-rankings-title').textContent = `${conference} · Live ${label} Rankings`;
+  const status = document.getElementById('conference-rankings-status');
+  const table = document.getElementById('conference-rankings-table');
+  const { scores, expected } = selectedConferenceBenchmark();
+  if (!scores.length) {
+    status.textContent = liveComparisonStatus || `No ${label} ratings available for ${conference}.`;
+    table.replaceChildren();
+    return;
+  }
+  const sample = ratingMetric === 'bpm' ? 'minutes' : 'possessions';
+  const date = liveCutoffs[ratingMetric] ? ' through ' + liveCutoffs[ratingMetric] : '';
+  status.textContent = `${label}${date} · ${scores.length}/${expected} teams rated · Five-player equivalent, weighted by ${sample}`;
+  const comparison = liveConferenceRank(selection.score, scores);
+  const selectionRank = comparison ? `${comparison.rank}/${comparison.field}` : '—';
+  const selectedLabel = panel === 'nm' ? 'Your rotation' : 'Your lineup / rotation';
+  const scoreLabel = Number.isFinite(selection.score) ? formatImpact(selection.score) :
+    selection.players ? `${selection.rated}/${selection.players} rated` : '—';
+  table.innerHTML = `<table aria-label="${conference} live ${label} rankings">
+    <thead><tr><th scope="col" class="number">Rank</th><th scope="col">Team</th>
+    <th scope="col" class="number">${label}</th><th scope="col" class="number">Games</th></tr></thead>
+    <tbody><tr class="ucsd-row lineup-row"><td class="number">${selectionRank}</td>
+    <th scope="row">${selectedLabel}</th><td class="number">${scoreLabel}</td><td class="number">—</td></tr>
+    ${scores.map(row => {
+      const rank = scores.findIndex(other => other.score.toFixed(1) === row.score.toFixed(1)) + 1;
+      const highlight = row.team === 'UC San Diego' ? ' class="ucsd-row"' : '';
+      return `<tr${highlight}><td class="number">${rank}</td><th scope="row">${htmlEscape(row.team)}</th>
+        <td class="number">${formatImpact(row.score)}</td><td class="number">${row.games ?? '—'}</td></tr>`;
+    }).join('')}</tbody></table>`;
+}
+
 function renderLiveTier(panel, entries = []) {
-  const metric = document.getElementById(panel + '-live-metric').value;
+  const metric = ratingMetric;
+  const selection = liveLineupScore(entries, metric);
+  renderLiveStandings(selection, panel);
   const output = document.getElementById(panel + '-live-tier');
   output.replaceChildren();
   const line = text => output.append(Object.assign(document.createElement('div'), { textContent: text }));
@@ -2618,21 +2658,8 @@ function renderLiveTier(panel, entries = []) {
     line(liveComparisonStatus);
     return;
   }
-  const active = entries.filter(([player, weight]) => player && weight > 0);
-  const rated = active
-    .map(([player, weight]) => ({ value: currentImpact(player)?.[metric], weight }))
-    .filter(({ value }) => Number.isFinite(value));
-  const score = active.length && active.length === rated.length
-    ? Number((5 * rated.reduce((sum, row) => sum + row.value * row.weight, 0) /
-        rated.reduce((sum, row) => sum + row.weight, 0)).toFixed(1))
-    : null;
-
-  const date = liveCutoffs[metric];
-  const cutoff = date ? ' through ' + date : '';
-  const sample = metric === 'bpm' ? 'minutes' : 'possessions';
-  line(`${metric.toUpperCase()}${cutoff} · Team benchmarks weighted by ${sample}, scaled to five players`);
-  if (score !== null) line(`Your lineup ${formatImpact(score)}`);
-  else if (active.length) line(`${rated.length}/${active.length} players rated · All selected players need ${metric.toUpperCase()}`);
+  if (selection.score !== null) line(`Your selection ${formatImpact(selection.score)} ${metric.toUpperCase()} · Current season`);
+  else if (selection.players) line(`${selection.rated}/${selection.players} players rated · All selected players need ${metric.toUpperCase()}`);
   else line(panel === 'nm' ? 'Assign rotation minutes to compare' : 'Select five starters or assign rotation minutes');
 
   for (const conference of LIVE_CONFERENCES) {
@@ -2647,15 +2674,8 @@ function renderLiveTier(panel, entries = []) {
       ['Top 3', scores[2]],
       ['Top half', scores[Math.ceil(scores.length / 2) - 1]],
     ].filter(([, row]) => row).map(([label, row]) => `${label} ${formatImpact(row.score)}`);
-    let position = '';
-    if (score !== null) {
-      const otherTeams = scores.filter(row => row.team !== 'UC San Diego');
-      const rank = 1 + otherTeams.filter(row => Number(row.score.toFixed(1)) > score).length;
-      const field = otherTeams.length + 1;
-      const tier = rank === 1 ? 'Leader' : rank <= 3 ? 'Top 3'
-        : rank <= Math.ceil(field / 2) ? 'Top half' : 'Bottom half';
-      position = `${tier} (${rank}/${field}) · `;
-    }
+    const comparison = liveConferenceRank(selection.score, scores);
+    const position = comparison ? `${comparison.tier} (${comparison.rank}/${comparison.field}) · ` : '';
     line(`${name} · ${position}${thresholds.join(' · ')} · ${scores.length}/${expected} teams rated`);
   }
 }
@@ -2689,15 +2709,22 @@ function formatImpact(value, digits = 1) {
   return Number.isFinite(value) ? (value >= 0 ? '+' : '') + value.toFixed(digits) : '—';
 }
 
-function mixImpact(bpm, rapm) {
-  if (ratingMetricWeight === 0) return bpm;
-  if (ratingMetricWeight === 1) return rapm;
-  if (!Number.isFinite(bpm) || !Number.isFinite(rapm)) return null;
-  return (1 - ratingMetricWeight) * bpm + ratingMetricWeight * rapm;
+function selectImpactMetric(metric) {
+  ratingMetric = metric;
+  const label = metric.toUpperCase();
+  document.getElementById('season-weight-control').hidden = metric === 'epm';
+  document.getElementById('impact-metric-note').textContent = metric === 'epm'
+    ? 'EPM uses current-season Ratings and requires coverage for the entire selection.'
+    : 'Lineup scores blend the two seasons. Conference rankings use current-season Ratings.';
+  document.querySelectorAll('[data-impact-title]').forEach(title => {
+    title.textContent = title.dataset.impactTitle + ' ' + label;
+  });
+  refreshImpactViews();
 }
 
 function playerImpactScore(player) {
-  return mixImpact(getEffectiveBpm(player), lineupRapm(player));
+  if (ratingMetric === 'epm') return currentImpact(player)?.epm;
+  return ratingMetric === 'bpm' ? getEffectiveBpm(player) : lineupRapm(player);
 }
 
 const HISTORICAL_TIER_RANK = {
@@ -2712,7 +2739,7 @@ function seasonalTierCutoffs({ teamCount, ratings }) {
   const scoresByRank = new Map();
   for (const [rank, bpm, rapm] of ratings) {
     const record = scoresByRank.get(rank) ?? { sum: 0, count: 0 };
-    record.sum += mixImpact(bpm, rapm);
+    record.sum += ratingMetric === 'bpm' ? bpm : rapm;
     record.count++;
     scoresByRank.set(rank, record);
   }
@@ -2758,6 +2785,17 @@ function renderHistoricalTier(id, score, playerCount, minutes) {
   const tier = document.getElementById(id);
   const detail = document.getElementById(id + '-desc');
   const conference = forecastConference === 'wcc' ? 'WCC' : 'BIG WEST';
+  if (ratingMetric === 'epm') {
+    const { scores } = selectedConferenceBenchmark();
+    const rank = liveConferenceRank(score, scores);
+    document.getElementById(id + '-cutoffs').textContent = '';
+    tier.textContent = rank ? rank.tier.toUpperCase() : '—';
+    tier.style.color = rank ? 'var(--gold)' : 'var(--muted)';
+    detail.textContent = rank ? `${conference} · Rank ${rank.rank}/${rank.field} by live EPM`
+      : playerCount < 5 && id === 'rating-tier' ? 'Select 5 players or assign rotation minutes'
+      : 'Complete live EPM coverage needed';
+    return;
+  }
   const fiveMan = id === 'rating-tier';
   const bands = fiveMan ? [
     { label: `${conference} TITLE`, group: 'champion', color: 'var(--gold)' },
@@ -2788,7 +2826,7 @@ function renderHistoricalTier(id, score, playerCount, minutes) {
     return;
   }
   if (!Number.isFinite(score)) {
-    detail.textContent = 'RAPM needed for all players in the score';
+    detail.textContent = `${ratingMetric.toUpperCase()} needed for all players in the score`;
     return;
   }
 
@@ -2814,13 +2852,14 @@ function renderLineupScore(scoreId, breakdownId, bpm = null, entries = [], scale
   }
   const rapm = total && covered === total ? scale * sum / total : null;
   const coverage = total && covered < total ? ` · ${covered}/${total} ${unit} rated` : '';
-  const score = mixImpact(bpm, rapm);
+  const epm = liveLineupScore(entries, 'epm', scale).score;
+  const score = { epm, bpm, rapm }[ratingMetric];
   const scoreEl = document.getElementById(scoreId);
   scoreEl.textContent = formatImpact(score);
-  scoreEl.className = 'rating-val ' + (score === null || ratingMetricWeight > 0 ? 'c-muted' :
+  scoreEl.className = 'rating-val ' + (score === null || ratingMetric !== 'bpm' ? 'c-muted' :
     score >= 10 ? 'c-green' : score >= 3 ? 'c-gold' : score >= -2 ? 'c-muted' : 'c-red');
   document.getElementById(breakdownId).textContent =
-    `BPM ${formatImpact(bpm)} · RAPM ${formatImpact(rapm)}${coverage}`;
+    `EPM ${formatImpact(epm)} · BPM ${formatImpact(bpm)} · RAPM ${formatImpact(rapm)}${coverage}`;
   return score;
 }
 
@@ -2834,8 +2873,7 @@ function refreshImpactViews() {
 function updateRatingWeight(slider, refresh = true) {
   const { key, from, to } = RATING_WEIGHTS[slider.id];
   const percent = Number(slider.value);
-  if (slider.id === 'metric-weight') ratingMetricWeight = percent / 100;
-  else ratingSeasonWeight = percent / 100;
+  ratingSeasonWeight = percent / 100;
   const mix = `${100 - percent}% ${from} · ${percent}% ${to}`;
   document.getElementById(slider.id + '-blend').textContent = mix;
   slider.setAttribute('aria-valuetext', mix);
@@ -3129,6 +3167,7 @@ function renderSeason(){
      + '<th style="text-align:left;padding:5px 6px;font-size:8px;letter-spacing:.1em;">PLAYER</th>'
      + F.map(f=>`<th style="padding:5px 3px;font-size:8px;">${f[1]}</th>`).join('')
      + '<th style="padding:5px 6px;font-size:8px;">% CUR</th>'
+     + '<th style="padding:5px 6px;font-size:8px;">EPM</th>'
      + '<th style="padding:5px 6px;font-size:8px;">BLENDED BPM</th>'
      + '<th style="padding:5px 6px;font-size:8px;">BLENDED RAPM</th></tr>';
   ids.forEach((pid,i)=>{
@@ -3149,6 +3188,7 @@ function renderSeason(){
          + `text-align:center;border:1px solid var(--border);border-radius:2px;background:var(--bg);color:var(--text);"></td>`;
     });
     h += `<td style="padding:3px 6px;text-align:right;color:${col};font-weight:600;">${pct}%</td>`
+       + `<td style="padding:3px 6px;text-align:right;">${formatImpact(currentImpact(p)?.epm, 2)}</td>`
        + `<td style="padding:3px 6px;text-align:right;">${formatImpact(bpm.value, 2)}`
        + `<span style="color:var(--muted);font-size:8px;"> · 2025–26 ${formatImpact(bpm.prior, 2)}</span></td>`
        + `<td style="padding:3px 6px;text-align:right;">${formatImpact(lineupRapm(p), 2)}</td></tr>`;
