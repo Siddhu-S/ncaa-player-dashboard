@@ -1160,7 +1160,7 @@ h1 span { color: var(--gold-bright); }
   color: var(--text);
   border: 1px solid var(--border2);
 }
-.conference-rankings { margin-bottom: 16px; border-top: 2px solid var(--gold); }
+.conference-rankings { margin-block: 16px; border-top: 2px solid var(--gold); }
 .conference-rankings h2 { color: var(--gold); }
 .conference-rankings-scroll { max-height: 245px; overflow: auto; margin-top: 8px; }
 .conference-rankings-scroll:empty { display: none; }
