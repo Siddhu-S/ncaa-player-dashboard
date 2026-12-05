@@ -47,3 +47,22 @@ The exporter also writes `ucsd_wcc_forecast.json` beside the main snapshot.
 It reruns the UC San Diego roster with WCC as the destination conference, using
 the same season and games as the Ratings forecast. The lineup builder compares
 these scenarios when both snapshots have the same cutoff.
+
+## Daily refresh
+
+`Refresh player projections after Ratings` follows successful production runs
+of the daily Ratings workflow. It uses the published Ratings efficiency cutoff
+and game count, the same NCAA roster feed, and the fitted model's Torvik
+advanced box scores. Before starting the model, it checks that the archive has
+both teams for every game through the cutoff and matches the published count.
+The workflow publishes the player and UCSD WCC snapshots together and starts
+the Pages rebuild. An unavailable or incomplete input leaves the last pair live.
+
+The GitHub runner needs a private HTTPS `.tar.gz` containing the forecasting
+workspace files in their normal relative paths, including its
+`requirements-pymc-lock.txt`, model scripts, fitted artifacts, and inputs.
+Set the repository secret `PROJECTION_WORKSPACE_URL`, the repository variable
+`PROJECTION_WORKSPACE_SHA256`, and, for a host that uses bearer authentication,
+the secret `PROJECTION_WORKSPACE_TOKEN`. The download and model run use
+read-only GitHub permissions. The publication job receives only the two
+validated dashboard snapshots.

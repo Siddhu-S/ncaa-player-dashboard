@@ -60,13 +60,13 @@ def write_wcc_snapshot(path, rows, forecast_date, data_through, snapshot):
     draft.replace(path)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("workspace", "rosters", "teams", "games", "audit-dir"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     parser.add_argument("--output", type=Path, default=SNAPSHOT_PATH)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     workspace = args.workspace.resolve()
     games_path = args.games.resolve()
     audit = args.audit_dir.resolve()
