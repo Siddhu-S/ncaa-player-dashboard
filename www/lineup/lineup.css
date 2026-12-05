@@ -1148,13 +1148,32 @@ h1 span { color: var(--gold-bright); }
   padding: 8px 4px;
   font-size: 12px;
 }
-.live-tier select {
-  margin-left: 6px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-}
 .live-tier .rating-desc {
   margin-top: 4px;
   line-height: 1.5;
 }
+
+.rating-weight-control[hidden] { display: none; }
+.impact-metric-control select {
+  padding: 4px 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border2);
+}
+.conference-rankings { margin-bottom: 16px; border-top: 2px solid var(--gold); }
+.conference-rankings h2 { color: var(--gold); }
+.conference-rankings-scroll { max-height: 245px; overflow: auto; margin-top: 8px; }
+.conference-rankings-scroll:empty { display: none; }
+.conference-rankings table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.conference-rankings th, .conference-rankings td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.conference-rankings thead th { position: sticky; top: 0; background: var(--surface); color: var(--muted); }
+.conference-rankings .number { text-align: right; font-variant-numeric: tabular-nums; }
+.conference-rankings .ucsd-row { background: var(--gold-tint); color: var(--gold); }
+.conference-rankings .lineup-row { font-style: italic; }
+.conference-history { margin-top: 9px; color: var(--muted); }
+.conference-history summary { cursor: pointer; }
+.conference-history-scroll { overflow-x: auto; margin-top: 8px; }

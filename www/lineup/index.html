@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UCSD Tritons — 2026-27 Lineup Predictor</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="lineup.css?v=20261204a">
+<link rel="stylesheet" href="lineup.css?v=20261204b">
 </head>
 <body>
 
@@ -33,7 +33,7 @@
 
 <div class="method-bar">
   <strong>Methodology:</strong>&nbsp;
-  Tier cutoffs use final ratings near each standings boundary, averaged over five completed seasons
+  EPM scores and conference ranks use the current season’s daily Ratings feed.
 </div>
 
 <div class="layout">
@@ -271,13 +271,15 @@
         <button type="button" class="preset-btn" data-conference="big-west" aria-pressed="true">Big West</button>
         <button type="button" class="preset-btn" data-conference="wcc" aria-pressed="false">WCC</button>
       </div>
-      <div class="rating-weight-control">
-        <label for="metric-weight">Metric weight</label>
-        <input type="range" class="minutes-slider" id="metric-weight" min="0" max="100" value="0"
-          aria-valuetext="100% BPM, 0% RAPM" oninput="updateRatingWeight(this)">
-        <output id="metric-weight-blend" for="metric-weight">100% BPM · 0% RAPM</output>
+      <div class="rating-weight-control impact-metric-control">
+        <label for="impact-metric">Impact metric</label>
+        <select id="impact-metric" onchange="selectImpactMetric(this.value)">
+          <option value="epm">EPM</option>
+          <option value="bpm">BPM</option>
+          <option value="rapm">RAPM</option>
+        </select>
       </div>
-      <div class="rating-weight-control">
+      <div class="rating-weight-control" id="season-weight-control" hidden>
         <label for="season-weight">Season weight</label>
         <input type="range" class="minutes-slider" id="season-weight" min="0" max="100" value="25"
           aria-valuetext="75% 2025–26, 25% 2026–27" oninput="updateRatingWeight(this)">
@@ -285,10 +287,19 @@
       </div>
       <div class="ratings-feed-status">
         <span id="ratings-feed-status" role="status">Loading daily ratings…</span>
-        <span>If only one season has a rating, it gets full weight. If both are missing, BPM uses the preseason estimate.</span>
-        <span>A score that uses RAPM needs a rating for every player in that lineup or rotation.</span>
+        <span id="impact-metric-note">EPM uses current-season Ratings and requires coverage for the entire selection.</span>
       </div>
     </div>
+
+    <section id="conference-rankings" class="analysis-card conference-rankings" aria-labelledby="conference-rankings-title">
+      <h2 id="conference-rankings-title" class="ac-title">Big West · Live EPM Rankings</h2>
+      <div id="conference-rankings-status" class="rating-desc" role="status">Loading daily ratings…</div>
+      <div id="conference-rankings-table" class="conference-rankings-scroll" tabindex="0" aria-label="Live conference rankings"></div>
+      <details class="conference-history">
+        <summary>2025–26 Big West standings and four factors</summary>
+        <div id="standings-table" class="conference-history-scroll"></div>
+      </details>
+    </section>
 
     <!-- STANDARD TAB -->
     <div class="tab-panel active" id="tab-standard">
@@ -332,16 +343,16 @@
       <!-- ROW 1: BPM + Tier -->
       <div class="lineup-rating" id="lineup-rating" style="grid-template-columns: 1fr 1fr 1fr; margin-bottom:6px;">
         <div class="rating-col">
-          <div class="rating-label">Starting 5 Score</div>
+          <div class="rating-label" data-impact-title="Starting 5">Starting 5 EPM</div>
           <div class="rating-val c-muted" id="rating-bpr">—</div>
           <div class="rating-desc" id="rating-desc">Add 5 players to generate rating</div>
-          <div class="rating-rapm" id="starting-rapm">BPM — · RAPM —</div>
+          <div class="rating-rapm" id="starting-rapm">EPM — · BPM — · RAPM —</div>
         </div>
         <div class="rating-col">
-          <div class="rating-label">Rotation Score</div>
+          <div class="rating-label" data-impact-title="Rotation">Rotation EPM</div>
           <div class="rating-val c-muted" id="rating-rotation">—</div>
           <div class="rating-desc" id="rating-rotation-desc">Minutes-weighted · full roster</div>
-          <div class="rating-rapm" id="rotation-rapm">BPM — · RAPM —</div>
+          <div class="rating-rapm" id="rotation-rapm">EPM — · BPM — · RAPM —</div>
         </div>
         <div class="rating-col">
           <div class="rating-label">Tier</div>
@@ -352,12 +363,7 @@
       </div>
 
       <div class="live-tier">
-        <label for="rating-live-metric">Live Big West and WCC comparison</label>
-        <select id="rating-live-metric" onchange="renderLineup()">
-          <option value="epm">EPM</option>
-          <option value="bpm">BPM</option>
-          <option value="rapm">RAPM</option>
-        </select>
+        <div class="rating-label">Live Big West and WCC comparison</div>
         <div id="rating-live-tier" class="rating-desc" aria-live="polite">Loading daily ratings…</div>
       </div>
 
@@ -469,10 +475,10 @@
       <!-- BPM + Tier row -->
       <div class="lineup-rating" style="grid-template-columns: 1fr 1fr; margin-bottom:10px; border-top:1px solid var(--border); padding-top:10px;">
         <div class="rating-col">
-          <div class="rating-label">Rotation Score</div>
+          <div class="rating-label" data-impact-title="Rotation">Rotation EPM</div>
           <div class="rating-val c-muted" id="nm-bpm">—</div>
           <div class="rating-desc" id="nm-bpm-desc">Add players to calculate</div>
-          <div class="rating-rapm" id="nineman-rapm">BPM — · RAPM —</div>
+          <div class="rating-rapm" id="nineman-rapm">EPM — · BPM — · RAPM —</div>
         </div>
         <div class="rating-col">
           <div class="rating-label">Tier</div>
@@ -483,12 +489,7 @@
       </div>
 
       <div class="live-tier">
-        <label for="nm-live-metric">Live Big West and WCC comparison</label>
-        <select id="nm-live-metric" onchange="nmUpdateStats()">
-          <option value="epm">EPM</option>
-          <option value="bpm">BPM</option>
-          <option value="rapm">RAPM</option>
-        </select>
+        <div class="rating-label">Live Big West and WCC comparison</div>
         <div id="nm-live-tier" class="rating-desc" aria-live="polite">Loading daily ratings…</div>
       </div>
 
@@ -524,7 +525,7 @@
         <div style="font-size:9px;letter-spacing:0.2em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">
           ◷ 2026-27 Season Update — projection reweights as games accumulate</div>
         <div style="font-size:10px;color:var(--muted);line-height:1.6;margin-bottom:14px;max-width:none;">
-          The lineup and rotation tabs control the season weight for BPM and RAPM. Other stats blend as games
+          EPM comes from the current season’s Ratings feed. The lineup and rotation tabs control the season weight for BPM and RAPM. Other stats blend as games
           accumulate — <strong>weight = GP / (GP + k)</strong>. Usage settles fast (k=5); shooting is slow (k=22).
         </div>
 
@@ -651,6 +652,7 @@
             <div style="font-size:8px;color:var(--muted);margin-bottom:3px;letter-spacing:0.1em;">SORT</div>
             <select id="portal-sort" onchange="renderPortal()"
               style="font-family:'DM Mono',monospace;font-size:10px;padding:5px 8px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--text);">
+              <option value="epm">EPM</option>
               <option value="bpm">BPM</option>
               <option value="rapm">RAPM</option>
               <option value="ts">TS%</option>
@@ -659,8 +661,8 @@
             </select>
           </div>
           <div>
-            <div style="font-size:8px;color:var(--muted);margin-bottom:3px;letter-spacing:0.1em;">MIN BPM</div>
-            <input id="portal-min-bpm" type="number" value="-5" step="0.5" oninput="renderPortal()"
+            <div style="font-size:8px;color:var(--muted);margin-bottom:3px;letter-spacing:0.1em;">MIN EPM</div>
+            <input id="portal-min-epm" type="number" placeholder="Any" step="0.5" oninput="renderPortal()"
               style="font-family:'DM Mono',monospace;font-size:10px;padding:5px 8px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--text);width:70px;">
           </div>
           <div style="font-size:9px;color:var(--muted);align-self:center;" id="portal-count"></div>
@@ -738,12 +740,6 @@
     <div class="analysis-panel" style="border-top: 1px solid var(--border); padding-top: 20px; padding-bottom: 0;">
       <div class="section-title">Big West Landscape — 2025-26 Season Data</div>
 
-      <!-- STANDINGS BAR -->
-      <div class="analysis-card" style="margin-bottom: 16px; border-top: 2px solid var(--gold);">
-        <div class="ac-title" style="color: var(--gold); margin-bottom: 14px;">Conference Standings · NetRtg &amp; Four Factors Context</div>
-        <div id="standings-table"></div>
-      </div>
-
       <!-- UCSD IDENTITY CARD -->
       <div class="analysis-card" style="margin-bottom: 16px; border-top: 2px solid var(--blue-light);">
         <div class="ac-title" style="color: var(--blue-light);">UCSD 2025-26 Identity — What the Data Says</div>
@@ -817,6 +813,6 @@
   <div class="drawer-note" id="drawer-note"></div>
 </div>
 
-<script src="lineup.js?v=20261204a"></script>
+<script src="lineup.js?v=20261204b"></script>
 </body>
 </html>
