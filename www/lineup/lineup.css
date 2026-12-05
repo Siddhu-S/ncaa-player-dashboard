@@ -120,7 +120,7 @@ h1 span { color: var(--gold-bright); }
 /* MAIN LAYOUT */
 .layout {
   display: grid;
-  grid-template-columns: 320px 1fr;
+  grid-template-columns: 320px minmax(0, 1fr);
   min-height: calc(100vh - 160px);
 }
 
@@ -1177,3 +1177,11 @@ h1 span { color: var(--gold-bright); }
 .conference-history { margin-top: 9px; color: var(--muted); }
 .conference-history summary { cursor: pointer; }
 .conference-history-scroll { overflow-x: auto; margin-top: 8px; }
+
+@media (max-width: 760px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .roster-panel { position: static; max-height: 200px; border-right: 0; border-bottom: 1px solid var(--border); }
+  header { flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .method-bar { padding-inline: 16px; }
+  .tab-bar { flex-wrap: wrap; }
+}
