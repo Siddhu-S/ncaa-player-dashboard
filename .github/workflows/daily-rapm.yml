@@ -1,7 +1,8 @@
 name: Daily BPM and RAPM
 on:
   schedule:
-    - cron: '30 6 * * *'
+    # Avoid the top-of-hour scheduling rush.
+    - cron: '7 6 * * *'
       timezone: America/Los_Angeles
     # Give a late primary run time to publish before testing the same cutoff.
     - cron: '17 8 * * *'
