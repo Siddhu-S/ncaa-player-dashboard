@@ -23,6 +23,7 @@ from pages.historical_players.data import (
     load_historical_neighbors, load_historical_player_index, load_historical_scores,
 )
 from pages.historical_players.view import make_historical_beta_tab
+from pages.source_dates import dashboard_source_dates
 from pages.triton_zone.scoring import (
     TRITON_DEFAULT_WEIGHTS, TRITON_SPECIAL_ARCHETYPES, TRITON_SPECIAL_CRITERIA,
     TRITON_ZONE_METRICS, add_triton_columns, build_triton_spreads,
@@ -4468,6 +4469,20 @@ app_ui = ui.page_fluid(
             .wl-remove:hover { color:var(--accent); }
 
             /* ── Tab panels ────────────────────────────────────── */
+            #dashboard-source-dates {
+                background: var(--bg);
+                color: var(--ink-3);
+                font-size: 11px;
+                line-height: 1.5;
+                padding: 5px 16px;
+                border-bottom: 1px solid var(--rule-2);
+            }
+            .dashboard-source-date {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 2px 16px;
+            }
+            .dashboard-source-date[hidden] { display: none; }
             #tab-content {
                 flex:1; overflow:hidden;
                 display:flex; flex-direction:column;
@@ -5207,6 +5222,9 @@ app_ui = ui.page_fluid(
                     previous.removeAttribute('aria-current');
                 }
                 document.getElementById(tab+'-tab').classList.add('active');
+                document.querySelectorAll('.dashboard-source-date').forEach(function(status) {
+                    status.hidden = status.dataset.tab !== tab;
+                });
                 button.classList.add('active-'+tab);
                 button.setAttribute('aria-current', 'page');
                 if (tab === 'ucsd' || tab === 'gameplan') {
@@ -5449,6 +5467,20 @@ app_ui = ui.page_fluid(
             id="tab-switcher", aria_label="Dashboard pages",
         ),
 
+        ui.div(
+            {"id": "dashboard-source-dates", "aria-live": "polite"},
+            *(
+                ui.div(
+                    {"class": "dashboard-source-date", "data-tab": tab,
+                     **({"hidden": ""} if tab != "ratings" else {})},
+                    *labels,
+                )
+                for tab, labels in dashboard_source_dates(
+                    D1.get("retrieved_at"), resolve_current_d2_schema_path().name, D1_CURRENT_SEASON,
+                ).items()
+            ),
+        ),
+
         ui.div({"id": "tab-content"},
 
             make_division_i_tab(make_sidebar("d1", d1_df, d1_conferences), make_plot_area("d1")),
@@ -5505,7 +5537,12 @@ app_ui = ui.page_fluid(
                             allow_nan=False, separators=(",", ":"),
                         ),
                         "data-ratings-csv": RATINGS_CSV_URL,
-                        "data-src": "lineup/index.html?v=20261116m",
+                        "data-ratings-conferences": json.dumps(
+                            json.loads((HERE / "ratings/page/ratings_conferences.json").read_text())
+                            .get(str(D1_CURRENT_SEASON), {}),
+                            separators=(",", ":"),
+                        ),
+                        "data-src": "lineup/index.html?v=20261204a",
                     },
                     id="ucsd-lineup-frame",
                     title="UCSD lineup predictor",

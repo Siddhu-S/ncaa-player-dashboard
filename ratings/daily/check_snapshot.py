@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from efficiency import STAT_KEYS
+
 CSV_URL = "https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv"
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
@@ -19,9 +21,12 @@ def published_cutoff():
     with urlopen(request, timeout=15) as response:
         row = next(csv.DictReader(io.TextIOWrapper(response, encoding="utf-8")), {})
     # A current feed must contain both the player ratings and the efficiency snapshot.
-    if not row.get("efficiency_through_date"):
+    if not row.get("calculated_at") or any(f"actual_{key}" not in row for key in STAT_KEYS):
         return None
-    date.fromisoformat(row["efficiency_through_date"])
+    datetime.fromisoformat(row["calculated_at"])
+    efficiency = date.fromisoformat(row["efficiency_through_date"])
+    if efficiency != date.fromisoformat(row["bpm_through_date"]):
+        return None
     return date.fromisoformat(row["through_date"])
 
 

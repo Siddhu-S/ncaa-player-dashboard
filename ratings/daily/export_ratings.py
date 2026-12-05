@@ -42,6 +42,7 @@ copy (
            s.coverage #>> '{{rapm,included_games}}' as rapm_games_included,
            s.coverage #>> '{{rapm,excluded_input_rows}}' as rapm_excluded_possessions,
            p.details->>'epm' as epm,
+           s.coverage->>'calculated_at' as calculated_at,
            s.coverage #>> '{{efficiency,through_date}}' as efficiency_through_date,
            {EFFICIENCY_COLUMNS}
     from latest s join ratings.player_ratings p using (season, through_date)

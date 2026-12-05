@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UCSD Tritons — 2026-27 Lineup Predictor</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="lineup.css?v=20261116e">
+<link rel="stylesheet" href="lineup.css?v=20261204a">
 </head>
 <body>
 
@@ -351,6 +351,16 @@
         </div>
       </div>
 
+      <div class="live-tier">
+        <label for="rating-live-metric">Live Big West and WCC comparison</label>
+        <select id="rating-live-metric" onchange="renderLineup()">
+          <option value="epm">EPM</option>
+          <option value="bpm">BPM</option>
+          <option value="rapm">RAPM</option>
+        </select>
+        <div id="rating-live-tier" class="rating-desc" aria-live="polite">Loading daily ratings…</div>
+      </div>
+
       <!-- ROW 2: Projected Stats (min-weighted) -->
       <div class="projection-heading" style="font-size:8px; letter-spacing:0.18em; text-transform:uppercase; color:var(--muted); padding: 6px 0 4px; border-top:1px solid var(--border);">
         ⬡ Projected Stats — minutes-weighted
@@ -470,6 +480,16 @@
           <div class="rating-desc" id="nm-tier-desc">Add players and assign minutes</div>
           <div class="rating-desc" id="nm-tier-cutoffs"></div>
         </div>
+      </div>
+
+      <div class="live-tier">
+        <label for="nm-live-metric">Live Big West and WCC comparison</label>
+        <select id="nm-live-metric" onchange="nmUpdateStats()">
+          <option value="epm">EPM</option>
+          <option value="bpm">BPM</option>
+          <option value="rapm">RAPM</option>
+        </select>
+        <div id="nm-live-tier" class="rating-desc" aria-live="polite">Loading daily ratings…</div>
       </div>
 
       <!-- Projected stats — same stats panel reused -->
@@ -797,6 +817,6 @@
   <div class="drawer-note" id="drawer-note"></div>
 </div>
 
-<script src="lineup.js?v=20261116m"></script>
+<script src="lineup.js?v=20261204a"></script>
 </body>
 </html>

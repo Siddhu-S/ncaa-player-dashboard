@@ -630,6 +630,10 @@ function updateRatings() {
 
   renderHistoricalTier('rating-tier', totalMinAssigned > 0 ? rotationScore : startingScore,
     players.length, totalMinAssigned);
+  renderLiveTier('rating', totalMinAssigned
+    ? Object.entries(playerMinMap).map(([id, minutes]) => [PLAYERS[id], minutes])
+    : players.length === 5 ? players.map(player => [player, 1]) : []);
+
 
   // ── MINUTES-WEIGHTED PROJECTED STATS ─────────────────────────
   const { three: proj3Pct, threeRate: proj3PR, ftr: projFTR, turnover: projTORate,
@@ -753,6 +757,7 @@ function resetRatings() {
   renderLineupScore('rating-bpr', 'starting-rapm');
   renderLineupScore('rating-rotation', 'rotation-rapm');
   renderHistoricalTier('rating-tier', null, 0, 0);
+  renderLiveTier('rating');
   ['rating-off','rating-space'].forEach(id => {
     const el = document.getElementById(id);
     if (el) { el.textContent = '—'; el.className = 'rating-val c-muted'; }
@@ -2019,6 +2024,7 @@ function nmUpdateStats() {
       if (range) range.textContent = '';
     }
     renderHistoricalTier('nm-tier', null, filled.length, 0);
+    renderLiveTier('nm');
     const nmSumEl = document.getElementById('nm-minutes-summary');
     if (nmSumEl) nmSumEl.innerHTML = '';
     return;
@@ -2083,6 +2089,7 @@ function nmUpdateStats() {
   const rotationBPM = 5 * filled.reduce((sum, { p, m }) => sum + getEffectiveBpm(p) * m, 0) / totalMins;
   const rotationScore = renderLineupScore('nm-bpm', 'nineman-rapm', rotationBPM, filled.map(({ p, m }) => [p, m]), 5, 'min');
   renderHistoricalTier('nm-tier', rotationScore, filled.length, totalMins);
+  renderLiveTier('nm', filled.map(({ p, m }) => [p, m]));
   const bpmDesc = document.getElementById('nm-bpm-desc');
   if (bpmDesc) bpmDesc.textContent = `Minutes-weighted · ${totalMins} min assigned`;
 
@@ -2525,7 +2532,12 @@ const RATING_WEIGHTS = {
 const RATINGS_CSV = 'https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv';
 let ratingMetricWeight = 0;
 let ratingSeasonWeight = 0.25;
+const LIVE_METRIC_WEIGHTS = { epm: 'rapm_possessions', bpm: 'bpm_minutes', rapm: 'rapm_possessions' };
+const LIVE_CONFERENCES = ['Big West', 'West Coast'];
 let liveRatings = new Map();
+let liveCutoffs = {};
+let conferenceBenchmarks = {};
+let liveComparisonStatus = 'Loading daily ratings…';
 
 function ratingNameKey(name) {
   const parts = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]+/g) || [];
@@ -2548,14 +2560,15 @@ function readLiveRatings(csv) {
   if (!['season', 'player_name', 'team', 'bpm', 'rapm', 'bpm_through_date', 'rapm_through_date']
     .every(col => Object.hasOwn(cols, col))) throw new Error('Invalid daily ratings CSV');
 
-  const ratings = new Map(), cutoffs = { bpm: '', rapm: '' };
+  const ratings = new Map(), cutoffs = { epm: '', bpm: '', rapm: '' };
   for (const row of rows) {
     if (row[cols.season] !== '2027' || !row[cols.player_name] || !row[cols.team]) continue;
-    const record = {};
-    for (const metric of ['bpm', 'rapm']) {
+    const record = { team: row[cols.team], weights: {} };
+    for (const [metric, weight] of Object.entries(LIVE_METRIC_WEIGHTS)) {
       const value = row[cols[metric]]?.trim();
       if (!value || !Number.isFinite(Number(value))) continue;
       record[metric] = Number(value);
+      record.weights[metric] = Number(row[cols[weight]]) || 0;
       const cutoff = row[cols[metric + '_through_date']];
       if (/^\d{4}-\d{2}-\d{2}$/.test(cutoff) && cutoff > cutoffs[metric]) cutoffs[metric] = cutoff;
     }
@@ -2566,7 +2579,85 @@ function readLiveRatings(csv) {
   if (!Array.from(ratings.values()).some(row => Number.isFinite(row?.bpm) || Number.isFinite(row?.rapm))) {
     throw new Error('No 2026–27 ratings');
   }
+  cutoffs.epm = cutoffs.bpm && cutoffs.rapm ? [cutoffs.bpm, cutoffs.rapm].sort()[0] : '';
   return { ratings, cutoffs };
+}
+
+function buildConferenceBenchmarks(ratings, conferences) {
+  const teams = new Map();
+  for (const row of ratings.values()) {
+    if (!row || !LIVE_CONFERENCES.includes(conferences[row.team])) continue;
+    if (!teams.has(row.team)) teams.set(row.team, {});
+    const totals = teams.get(row.team);
+    for (const metric of Object.keys(LIVE_METRIC_WEIGHTS)) {
+      const weight = row.weights[metric];
+      if (!Number.isFinite(row[metric]) || weight <= 0) continue;
+      totals[metric] ??= { weight: 0, points: 0 };
+      totals[metric].weight += weight;
+      totals[metric].points += weight * row[metric];
+    }
+  }
+  return Object.fromEntries(LIVE_CONFERENCES.map(conference => {
+    const schools = Object.keys(conferences).filter(team => conferences[team] === conference);
+    return [conference, Object.fromEntries(Object.keys(LIVE_METRIC_WEIGHTS).map(metric => {
+      const scores = schools.flatMap(team => {
+        const total = teams.get(team)?.[metric];
+        return total ? [{ team, score: 5 * total.points / total.weight }] : [];
+      }).sort((a, b) => b.score - a.score);
+      return [metric, { scores, expected: schools.length }];
+    }))];
+  }));
+}
+
+function renderLiveTier(panel, entries = []) {
+  const metric = document.getElementById(panel + '-live-metric').value;
+  const output = document.getElementById(panel + '-live-tier');
+  output.replaceChildren();
+  const line = text => output.append(Object.assign(document.createElement('div'), { textContent: text }));
+  if (liveComparisonStatus) {
+    line(liveComparisonStatus);
+    return;
+  }
+  const active = entries.filter(([player, weight]) => player && weight > 0);
+  const rated = active
+    .map(([player, weight]) => ({ value: currentImpact(player)?.[metric], weight }))
+    .filter(({ value }) => Number.isFinite(value));
+  const score = active.length && active.length === rated.length
+    ? Number((5 * rated.reduce((sum, row) => sum + row.value * row.weight, 0) /
+        rated.reduce((sum, row) => sum + row.weight, 0)).toFixed(1))
+    : null;
+
+  const date = liveCutoffs[metric];
+  const cutoff = date ? ' through ' + date : '';
+  const sample = metric === 'bpm' ? 'minutes' : 'possessions';
+  line(`${metric.toUpperCase()}${cutoff} · Team benchmarks weighted by ${sample}, scaled to five players`);
+  if (score !== null) line(`Your lineup ${formatImpact(score)}`);
+  else if (active.length) line(`${rated.length}/${active.length} players rated · All selected players need ${metric.toUpperCase()}`);
+  else line(panel === 'nm' ? 'Assign rotation minutes to compare' : 'Select five starters or assign rotation minutes');
+
+  for (const conference of LIVE_CONFERENCES) {
+    const { scores, expected } = conferenceBenchmarks[conference][metric];
+    const name = conference === 'West Coast' ? 'WCC' : conference;
+    if (!scores.length) {
+      line(`${name} · No rated teams`);
+      continue;
+    }
+    const thresholds = [
+      ['Leader', scores[0]],
+      ['Top 3', scores[2]],
+      ['Top half', scores[Math.ceil(scores.length / 2) - 1]],
+    ].filter(([, row]) => row).map(([label, row]) => `${label} ${formatImpact(row.score)}`);
+    let position = '';
+    if (score !== null) {
+      const otherTeams = scores.filter(row => row.team !== 'UC San Diego');
+      const rank = 1 + otherTeams.filter(row => Number(row.score.toFixed(1)) > score).length;
+      const field = otherTeams.length + 1;
+      const tier = rank === 1 ? 'Leader' : rank <= 3 ? 'Top 3'
+        : rank <= Math.ceil(field / 2) ? 'Top half' : 'Bottom half';
+      position = `${tier} (${rank}/${field}) · `;
+    }
+    line(`${name} · ${position}${thresholds.join(' · ')} · ${scores.length}/${expected} teams rated`);
+  }
 }
 
 function currentImpact(player) {
@@ -2765,12 +2856,34 @@ async function loadLiveRatings() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const { ratings, cutoffs } = readLiveRatings(await response.text());
     liveRatings = ratings;
+    liveCutoffs = cutoffs;
     status.textContent = Object.entries(cutoffs).map(([metric, date]) =>
       `${metric.toUpperCase()} ${date ? 'through ' + date : 'cutoff unavailable'}`).join(' · ');
   } catch (error) {
     console.warn('Could not load daily lineup ratings', error);
     status.textContent = 'Daily ratings unavailable. Showing prior-season and manually entered values.';
+    liveComparisonStatus = 'Daily ratings unavailable.';
+    refreshImpactViews();
     return;
+  }
+  try {
+    const supplied = window.frameElement?.dataset.ratingsConferences;
+    let conferences;
+    if (supplied) {
+      conferences = JSON.parse(supplied);
+    } else {
+      const response = await fetch(
+        'https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/main/ratings/page/ratings_conferences.json',
+        { signal: AbortSignal.timeout(10000) },
+      );
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      conferences = (await response.json())['2027'];
+    }
+    conferenceBenchmarks = buildConferenceBenchmarks(liveRatings, conferences);
+    liveComparisonStatus = '';
+  } catch (error) {
+    console.warn('Could not load daily conference benchmarks', error);
+    liveComparisonStatus = 'Conference membership unavailable.';
   }
   refreshImpactViews();
   renderSeason();
