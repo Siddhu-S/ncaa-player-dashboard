@@ -6,6 +6,11 @@ on:
     branches: [main]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      verify_workspace:
+        description: Rebuild in GitHub for verification without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,11 +45,15 @@ jobs:
           python-version: '3.12'
       - name: Check the published Ratings cutoff
         id: cutoff
+        env:
+          VERIFY_WORKSPACE: ${{ inputs.verify_workspace }}
         run: |
           curl --fail --silent --show-error --retry 3 --max-time 60 \
             "https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --output "$RUNNER_TEMP/player-ratings.csv"
-          target=$(python -m ratings.projections.daily_projection_refresh "$RUNNER_TEMP/player-ratings.csv" --target)
+          options=()
+          [[ "$VERIFY_WORKSPACE" != "true" ]] || options+=(--verify-workspace)
+          target=$(python -m ratings.projections.daily_projection_refresh "$RUNNER_TEMP/player-ratings.csv" --target "${options[@]}")
           if [[ -n "$target" ]]; then
             read -r season cutoff <<< "$target"
             echo "season=$season" >> "$GITHUB_OUTPUT"
@@ -85,6 +94,7 @@ jobs:
         if: steps.workspace.outputs.ready == 'true'
         env:
           SEASON: ${{ steps.cutoff.outputs.season }}
+          VERIFY_WORKSPACE: ${{ inputs.verify_workspace }}
         run: |
           inputs="$RUNNER_TEMP/projection-inputs"
           mkdir "$inputs"
@@ -93,11 +103,17 @@ jobs:
           "${pull[@]}" "$releases/ncaa_mbb_team_rosters/ncaa_mbb_team_rosters_${SEASON}.csv.gz" -o "$inputs/rosters.csv.gz"
           "${pull[@]}" "https://barttorvik.com/${SEASON}_team_results.csv" -o "$inputs/teams.csv"
           "${pull[@]}" "https://barttorvik.com/${SEASON}_all_advgames.json.gz" -o "$inputs/games.json.gz"
-          python -m ratings.projections.daily_projection_refresh "$RUNNER_TEMP/player-ratings.csv" \
+          options=()
+          [[ "$VERIFY_WORKSPACE" != "true" ]] || options+=(--verify-workspace)
+          python -m ratings.projections.daily_projection_refresh "$RUNNER_TEMP/player-ratings.csv" "${options[@]}" \
             --workspace "$RUNNER_TEMP/projection-workspace" \
             --rosters "$inputs/rosters.csv.gz" --teams "$inputs/teams.csv" --games "$inputs/games.json.gz" \
             --audit-dir "$RUNNER_TEMP/projection-audit" --output-dir "$RUNNER_TEMP/projections"
-          echo "generated=true" >> "$GITHUB_OUTPUT"
+          if [[ "$VERIFY_WORKSPACE" == "true" ]]; then
+            echo "Hosted model verification passed. Forecasts were not published." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         if: steps.forecast.outputs.generated == 'true'
         with:
