@@ -5432,8 +5432,8 @@ app_ui = ui.page_fluid(
         ),
 
         ui.tags.nav(
-            dashboard_tab("d1", "Division I", selected=True),
-            dashboard_tab("ratings", "Ratings"),
+            dashboard_tab("d1", "Division I"),
+            dashboard_tab("ratings", "Ratings", selected=True),
             dashboard_menu("Triton Tracker", dashboard_tab("hist", "Historical Players (beta)"),
                            primary=dashboard_tab("sim-beta", "Triton Tracker")),
             dashboard_tab("triton", "Triton Zone"),
@@ -5453,7 +5453,7 @@ app_ui = ui.page_fluid(
 
             make_division_i_tab(make_sidebar("d1", d1_df, d1_conferences), make_plot_area("d1")),
 
-            ratings_tab_ui(),
+            ratings_tab_ui(selected=True),
 
             ui.div({"id": "d2-tab", "class": "tab-panel"},
                    ui.div({"class": "body-grid"},

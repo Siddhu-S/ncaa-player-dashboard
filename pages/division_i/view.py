@@ -5,7 +5,7 @@ from shiny import ui
 
 def make_division_i_tab(sidebar, content):
     return ui.div(
-        {"id": "d1-tab", "class": "tab-panel active"},
+        {"id": "d1-tab", "class": "tab-panel"},
         ui.div({"class": "body-grid"}, sidebar, content),
     )
 
