@@ -11,15 +11,28 @@ on:
     paths-ignore:
       - "docs/**"
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Update UCSD lineup model data"]
+    branches: [main]
+    types: [completed]
+
+concurrency:
+  group: rebuild-public-dashboard
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   rebuild-docs:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Record the checked out source revision
+        run: echo "DASHBOARD_SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -41,7 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/build_dashboard_source_dates.py
       - run: shinylive export . docs
-      - run: python scripts/inject_shinylive_cache_bust.py docs/index.html "$GITHUB_SHA"
+      - run: python scripts/inject_shinylive_cache_bust.py docs/index.html "$DASHBOARD_SOURCE_SHA"
       # Gates the exported site behind a password prompt. Add a repository
       # secret named SITE_PASSWORD to enable it; without one, the site
       # publishes unprotected (a warning is logged below).

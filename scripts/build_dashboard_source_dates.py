@@ -17,7 +17,7 @@ SOURCES = (
 
 def commit_date(path):
     repo = os.environ["GITHUB_REPOSITORY"]
-    query = urlencode({"sha": os.environ["GITHUB_SHA"], "path": path, "per_page": 1})
+    query = urlencode({"sha": os.environ["DASHBOARD_SOURCE_SHA"], "path": path, "per_page": 1})
     request = Request(
         f"https://api.github.com/repos/{repo}/commits?{query}",
         headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}"},
