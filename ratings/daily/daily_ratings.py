@@ -1207,6 +1207,7 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
                             print(f"| {played} | {gid} | {metric.upper()} | {reason} |", file=summary)
 
     if not dry_run:
+        snapshot_coverage["calculated_at"] = datetime.now(timezone.utc).isoformat()
         store.publish(dict(season=season, through_date=cutoff.isoformat(), published_at=stamp,
                            model_version=MODEL_VERSION,
                            coverage=snapshot_coverage, input_manifest=manifest), players)

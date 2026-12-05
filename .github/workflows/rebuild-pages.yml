@@ -36,6 +36,10 @@ jobs:
       # otherwise recurses into the previous docs/ output and bundles it
       # inside the new app.json, bloating it further on every run.
       - run: rm -rf docs
+      - name: Record bundled dataset publication dates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/build_dashboard_source_dates.py
       - run: shinylive export . docs
       - run: python scripts/inject_shinylive_cache_bust.py docs/index.html "$GITHUB_SHA"
       # Gates the exported site behind a password prompt. Add a repository

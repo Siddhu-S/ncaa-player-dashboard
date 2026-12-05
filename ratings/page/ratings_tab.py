@@ -180,6 +180,25 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
         snapshot.set(frame)
 
     @render.ui
+    def ratings_last_updated():
+        current = snapshot.get()
+        if current is None:
+            return ("Ratings update date unavailable" if download_ratings.status() == "error"
+                    else "Checking the Ratings update date…")
+        meta = current.iloc[0]
+        timestamp = pd.to_datetime(meta.get("calculated_at"), utc=True, errors="coerce")
+        through = meta.get("efficiency_through_date") if daily_efficiency(current) else None
+        efficiency = f" · Efficiency through {through}" if through else " · Daily efficiency unavailable"
+        if pd.notna(timestamp):
+            local = timestamp.tz_convert("America/Los_Angeles")
+            return ui.TagList(
+                "Ratings and efficiency last updated ",
+                ui.tags.time(local.strftime("%b %d, %Y, %I:%M %p PT"), datetime=timestamp.isoformat()),
+                efficiency,
+            )
+        return f"Ratings games through {meta['through_date']}{efficiency}"
+
+    @render.ui
     def ratings_status():
         current = snapshot.get()
         if current is None:

@@ -1142,3 +1142,19 @@ h1 span { color: var(--gold-bright); }
 .projection-source { margin: 4px 0 12px; font-size: 10px; color: var(--muted); }
 .forecast-conference [aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: var(--bg); font-weight: 600; }
 .forecast-conference button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+.live-tier {
+  border-top: 1px solid var(--border);
+  padding: 8px 4px;
+  font-size: 12px;
+}
+.live-tier select {
+  margin-left: 6px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.live-tier .rating-desc {
+  margin-top: 4px;
+  line-height: 1.5;
+}
