@@ -10,19 +10,30 @@ from ratings_store import query
 EFFICIENCY_COLUMNS = ",\n           ".join(
     f"p.details #>> '{{efficiency,{key}}}' as actual_{key}" for key in STAT_KEYS
 )
+TEAM_GAMES_CTE = """
+    team_games as (
+        select side.team_id, count(distinct g.game_key) as games
+        from latest s
+        cross join lateral jsonb_array_elements(s.input_manifest) as item(entry)
+        join ratings.games g on g.season = s.season and g.game_key = item.entry->>0
+        cross join lateral (values (g.home_team_id), (g.away_team_id)) as side(team_id)
+        group by side.team_id
+    )
+"""
 EXPORT_SQL = f"""
 copy (
     with latest as (
-        select season, through_date, coverage
+        select season, through_date, coverage, input_manifest
         from ratings.snapshots
         order by season desc, through_date desc
         limit 1
-    )
+    ), {TEAM_GAMES_CTE}
     select p.player_name, p.team, p.bpm, p.rapm,
            p.details->>'bpm_minutes' as bpm_minutes,
            p.details->>'rapm_possessions' as rapm_possessions,
            p.details->>'bpm_games' as bpm_games,
            p.details->>'rapm_games' as rapm_games,
+           t.games as team_games,
            p.season, p.through_date,
            s.coverage #>> '{{bpm,through_date}}' as bpm_through_date,
            s.coverage #>> '{{rapm,through_date}}' as rapm_through_date,
@@ -34,6 +45,7 @@ copy (
            s.coverage #>> '{{efficiency,through_date}}' as efficiency_through_date,
            {EFFICIENCY_COLUMNS}
     from latest s join ratings.player_ratings p using (season, through_date)
+    left join team_games t on t.team_id = split_part(p.player_key, ':', 1)
     where p.bpm is not null or p.rapm is not null
     order by p.team, p.player_name, p.player_key
 ) to stdout with (format csv, header true);

@@ -33,8 +33,7 @@ EPM_DEFINITION = (
 )
 LOWER_IS_BETTER = {"tov", "personal_tov", "foul"}
 SAMPLE_COLUMNS = ("bpm_minutes", "rapm_possessions")
-GAME_COLUMNS = ("bpm_games", "rapm_games")
-GAMES_DEFINITION = "Games used for BPM and RAPM. When counts differ, the first number is BPM."
+GAMES_DEFINITION = "Tracked Division I games for the team, including games the player did not play."
 BOARD_LENGTHS = {"100": "100", "250": "250", "500": "500", "0": "All"}
 COVERAGE_COLUMNS = {
     "season", "through_date", "bpm_through_date", "rapm_through_date", "expected_games",
@@ -120,10 +119,8 @@ def read_ratings(raw):
         raise ValueError("Ratings CSV is empty or has missing columns")
     for column in ("bpm", "rapm", "bpm_minutes", "rapm_possessions"):
         frame[column] = pd.to_numeric(frame[column])
-    if any(column in frame for column in GAME_COLUMNS):
-        for column in GAME_COLUMNS:
-            frame[column] = pd.to_numeric(frame.get(column, pd.Series(index=frame.index, dtype=float)))
-        frame["games"] = frame["bpm_games"].combine_first(frame["rapm_games"])
+    if "team_games" in frame:
+        frame["games"] = pd.to_numeric(frame["team_games"])
     if "epm" in frame:
         frame["epm"] = pd.to_numeric(frame["epm"], errors="coerce")
         if not frame["epm"].notna().any():
@@ -138,7 +135,7 @@ def read_ratings(raw):
 
 def ratings_tab_server(input, session, *, watchlisted_players, team_key):
     snapshot = reactive.Value(None)
-    sort = reactive.Value(("rapm", False))
+    sort = reactive.Value(("epm", False))
 
     @reactive.extended_task
     async def download_ratings():
@@ -446,11 +443,8 @@ def render_ratings_board(rows, sort_column, ascending):
             parts.append(stat_cell(f"{value:+.2f}" if pd.notna(value) else "",
                                    getattr(record, f"pct_{column}"), rating=column))
         if show_games:
-            bpm_games = f"{int(record.bpm_games):,}" if pd.notna(record.bpm_games) else "—"
-            rapm_games = f"{int(record.rapm_games):,}" if pd.notna(record.rapm_games) else "—"
-            games = bpm_games if bpm_games == rapm_games else f"{bpm_games} / {rapm_games}"
-            details = f"BPM games: {bpm_games}. RAPM games: {rapm_games}."
-            parts.append(f'<td class="ratings-games-column" title="{details}">{games}</td>')
+            games = f"{int(record.games):,}" if pd.notna(record.games) else "—"
+            parts.append(f'<td class="ratings-games-column">{games}</td>')
         for key, stat in zip(keys, stats, strict=True):
             value = format_projection(getattr(record, key), stat)
             projection = format_projection(getattr(record, f"proj_{key}"), stat)
