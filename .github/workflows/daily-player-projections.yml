@@ -100,9 +100,13 @@ jobs:
           mkdir "$inputs"
           pull=(curl --fail --silent --show-error --retry 3 --max-time 60 --location)
           releases=https://github.com/sportsdataverse/sportsdataverse-data/releases/download
+          echo "Downloading NCAA rosters from SportsDataverse"
           "${pull[@]}" "$releases/ncaa_mbb_team_rosters/ncaa_mbb_team_rosters_${SEASON}.csv.gz" -o "$inputs/rosters.csv.gz"
-          "${pull[@]}" "https://barttorvik.com/${SEASON}_team_results.csv" -o "$inputs/teams.csv"
-          "${pull[@]}" "https://barttorvik.com/${SEASON}_all_advgames.json.gz" -o "$inputs/games.json.gz"
+          torvik=( "${pull[@]}" --user-agent "Mozilla/5.0 (NCAA Player Dashboard; https://github.com/Siddhu-S/ncaa-player-dashboard)" )
+          echo "Downloading Torvik team results"
+          "${torvik[@]}" "https://barttorvik.com/${SEASON}_team_results.csv" -o "$inputs/teams.csv"
+          echo "Downloading Torvik advanced game box scores"
+          "${torvik[@]}" "https://barttorvik.com/${SEASON}_all_advgames.json.gz" -o "$inputs/games.json.gz"
           options=()
           [[ "$VERIFY_WORKSPACE" != "true" ]] || options+=(--verify-workspace)
           python -m ratings.projections.daily_projection_refresh "$RUNNER_TEMP/player-ratings.csv" "${options[@]}" \
