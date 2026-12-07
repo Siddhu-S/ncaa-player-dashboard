@@ -2639,16 +2639,17 @@ function renderLiveStandings(selection, panel) {
   const selectedLabel = panel === 'nm' ? 'Your rotation' : 'Your lineup / rotation';
   const scoreLabel = Number.isFinite(selection.score) ? formatImpact(selection.score) :
     selection.players ? `${selection.rated}/${selection.players} rated` : '—';
-  const rankedRows = comparison ? scores.filter(row => row.team !== 'UC San Diego') : [...scores];
-  rankedRows.splice(comparison ? comparison.rank - 1 : rankedRows.length, 0, {
+  const displayedRows = [...scores];
+  const insertAt = comparison ? scores.findIndex(row => row.score <= selection.score) : -1;
+  displayedRows.splice(insertAt < 0 ? displayedRows.length : insertAt, 0, {
     team: `UC San Diego · ${selectedLabel}`, score: selection.score, lineup: true,
   });
   table.innerHTML = `<table aria-label="${conference} live ${label} rankings">
     <thead><tr><th scope="col" class="number">Rank</th><th scope="col">Team</th>
     <th scope="col" class="number">${label}</th><th scope="col" class="number">Games</th></tr></thead>
-    <tbody>${rankedRows.map(row => {
-      const rank = row.lineup ? selectionRank : rankedRows.findIndex(other =>
-        Number.isFinite(other.score) && Number(other.score.toFixed(1)) === Number(row.score.toFixed(1))
+    <tbody>${displayedRows.map(row => {
+      const rank = row.lineup ? selectionRank : scores.findIndex(other =>
+        Number(other.score.toFixed(1)) === Number(row.score.toFixed(1))
       ) + 1;
       const rowClass = row.lineup ? ' class="ucsd-row lineup-row"' :
         row.team === 'UC San Diego' ? ' class="ucsd-row"' : '';
