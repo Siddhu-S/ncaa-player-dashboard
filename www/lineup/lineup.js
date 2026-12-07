@@ -489,6 +489,7 @@ function loadPreset(type) {
 
 // ─── RENDER ────────────────────────────────────────────────────
 function renderLineup() {
+  renderPortalRoster();
   // Update add buttons and row highlights
   Object.keys(PLAYERS).forEach(id => {
     const btn = document.getElementById('btn-' + id);
@@ -2306,13 +2307,17 @@ function renderRecruitingRows() {
   document.getElementById('watchlist-roster').innerHTML = WATCHLIST_POTENTIALS
     .map(player => recruitingRow(player, 'Watchlist')).join('')
     || '<div class="p-sub" style="padding:6px 16px;">Add players from the dashboard watchlist.</div>';
+}
+
+function renderPortalRoster() {
   const active = activeRotationPlayerIds();
-  const featured = PORTAL_PLAYERS.filter(
-    (player, index) => index < 6 || active.has(player.id) || player.id === selectedPortalId
-  );
-  document.getElementById('portal-roster').innerHTML = featured
-    .map(player => recruitingRow(player, 'Transfer Portal')).join('')
-    || '<div class="p-sub" style="padding:6px 16px;">' + htmlEscape(portalStatus || 'No transfer candidates available.') + '</div>';
+  const candidates = PORTAL_PLAYERS.filter(player => active.has(player.id) || player.id === selectedPortalId);
+  const roster = document.getElementById('portal-roster');
+  const playerIds = candidates.map(player => player.id).join(' ');
+  if (roster.dataset.playerIds === playerIds) return;
+  roster.dataset.playerIds = playerIds;
+  roster.innerHTML = candidates.map(player => recruitingRow(player, 'Transfer Portal')).join('');
+  document.getElementById('portal-roster-section').hidden = candidates.length === 0;
 }
 
 async function loadTransferPortal() {
