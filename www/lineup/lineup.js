@@ -2639,16 +2639,22 @@ function renderLiveStandings(selection, panel) {
   const selectedLabel = panel === 'nm' ? 'Your rotation' : 'Your lineup / rotation';
   const scoreLabel = Number.isFinite(selection.score) ? formatImpact(selection.score) :
     selection.players ? `${selection.rated}/${selection.players} rated` : '—';
+  const rankedRows = comparison ? scores.filter(row => row.team !== 'UC San Diego') : [...scores];
+  rankedRows.splice(comparison ? comparison.rank - 1 : rankedRows.length, 0, {
+    team: `UC San Diego · ${selectedLabel}`, score: selection.score, lineup: true,
+  });
   table.innerHTML = `<table aria-label="${conference} live ${label} rankings">
     <thead><tr><th scope="col" class="number">Rank</th><th scope="col">Team</th>
     <th scope="col" class="number">${label}</th><th scope="col" class="number">Games</th></tr></thead>
-    <tbody><tr class="ucsd-row lineup-row"><td class="number">${selectionRank}</td>
-    <th scope="row">${selectedLabel}</th><td class="number">${scoreLabel}</td><td class="number">—</td></tr>
-    ${scores.map(row => {
-      const rank = scores.findIndex(other => other.score.toFixed(1) === row.score.toFixed(1)) + 1;
-      const highlight = row.team === 'UC San Diego' ? ' class="ucsd-row"' : '';
-      return `<tr${highlight}><td class="number">${rank}</td><th scope="row">${htmlEscape(row.team)}</th>
-        <td class="number">${formatImpact(row.score)}</td><td class="number">${row.games ?? '—'}</td></tr>`;
+    <tbody>${rankedRows.map(row => {
+      const rank = row.lineup ? selectionRank : rankedRows.findIndex(other =>
+        Number.isFinite(other.score) && Number(other.score.toFixed(1)) === Number(row.score.toFixed(1))
+      ) + 1;
+      const rowClass = row.lineup ? ' class="ucsd-row lineup-row"' :
+        row.team === 'UC San Diego' ? ' class="ucsd-row"' : '';
+      const value = row.lineup ? scoreLabel : formatImpact(row.score);
+      return `<tr${rowClass}><td class="number">${rank}</td><th scope="row">${htmlEscape(row.team)}</th>
+        <td class="number">${value}</td><td class="number">${row.games ?? '—'}</td></tr>`;
     }).join('')}</tbody></table>`;
 }
 
