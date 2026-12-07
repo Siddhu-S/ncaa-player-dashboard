@@ -2615,7 +2615,7 @@ function liveConferenceRank(score, scores) {
   const field = otherTeams.length + 1;
   const tier = rank === 1 ? 'Leader' : rank <= 3 ? 'Top 3'
     : rank <= Math.ceil(field / 2) ? 'Top half' : 'Bottom half';
-  return { rank, field, tier };
+  return { rank, tier };
 }
 
 function renderLiveStandings(selection, panel) {
@@ -2635,7 +2635,7 @@ function renderLiveStandings(selection, panel) {
   const date = liveCutoffs[ratingMetric] ? ' through ' + liveCutoffs[ratingMetric] : '';
   status.textContent = `${label}${date} · ${scores.length}/${expected} teams rated · Five-player equivalent, weighted by ${sample}`;
   const comparison = liveConferenceRank(selection.score, scores);
-  const selectionRank = comparison ? `${comparison.rank}/${comparison.field}` : '—';
+  const selectionRank = comparison ? `Proj. ${comparison.rank}` : '—';
   const selectedLabel = panel === 'nm' ? 'Your rotation' : 'Your lineup / rotation';
   const scoreLabel = Number.isFinite(selection.score) ? formatImpact(selection.score) :
     selection.players ? `${selection.rated}/${selection.players} rated` : '—';
@@ -2686,7 +2686,7 @@ function renderLiveTier(panel, entries = []) {
       ['Top half', scores[Math.ceil(scores.length / 2) - 1]],
     ].filter(([, row]) => row).map(([label, row]) => `${label} ${formatImpact(row.score)}`);
     const comparison = liveConferenceRank(selection.score, scores);
-    const position = comparison ? `${comparison.tier} (${comparison.rank}/${comparison.field}) · ` : '';
+    const position = comparison ? `${comparison.tier} (Proj. ${comparison.rank}) · ` : '';
     line(`${name} · ${position}${thresholds.join(' · ')} · ${scores.length}/${expected} teams rated`);
   }
 }
@@ -2802,7 +2802,7 @@ function renderHistoricalTier(id, score, playerCount, minutes) {
     document.getElementById(id + '-cutoffs').textContent = '';
     tier.textContent = rank ? rank.tier.toUpperCase() : '—';
     tier.style.color = rank ? 'var(--gold)' : 'var(--muted)';
-    detail.textContent = rank ? `${conference} · Rank ${rank.rank}/${rank.field} by live EPM`
+    detail.textContent = rank ? `${conference} · Proj. ${rank.rank} by live EPM`
       : playerCount < 5 && id === 'rating-tier' ? 'Select 5 players or assign rotation minutes'
       : 'Complete live EPM coverage needed';
     return;
