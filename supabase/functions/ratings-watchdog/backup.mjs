@@ -42,7 +42,10 @@ export async function publishedCutoff(response) {
   const values = csvFields(row)
   const fields = Object.fromEntries(csvFields(header).map((name, index) => [name, values[index]]))
   const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? '')
-  if (!isDate(fields.through_date) || !isDate(fields.efficiency_through_date) ||
+  const expected = Number(fields.expected_games)
+  if (!Number.isInteger(expected) || expected < 1 ||
+      Number(fields.bpm_games_included) !== expected || Number(fields.rapm_games_included) !== expected ||
+      !isDate(fields.through_date) || !isDate(fields.efficiency_through_date) ||
       fields.efficiency_through_date !== fields.bpm_through_date ||
       !Number.isFinite(Date.parse(fields.calculated_at)) ||
       !efficiency.every((name) => Object.hasOwn(fields, `actual_${name}`))) return null
