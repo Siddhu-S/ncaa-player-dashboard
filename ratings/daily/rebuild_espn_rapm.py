@@ -92,6 +92,10 @@ SUBSTITUTION_ACTORS = {
 }
 # Independent school boxes and play-by-play corroborate these replay times.
 VERIFIED_REPLAY_MINUTES = {
+    # Both school logs show Robinson's only stint from 1H 8:05 to 5:12.
+    # The school boxes round it to three minutes; ESPN's box lists four.
+    "401911340": ("https://goairforcefalcons.com/sports/mens-basketball/stats/2026/navy/boxscore/27073",
+                  {"Eli Robinson": 173 / 60}),
     # Both school play logs and ESPN reconstruct 9:07. The box lists 8.
     "401928830": ("https://gozips.com/sports/mens-basketball/stats/2026-27/wright-state/boxscore/11635",
                   {"Marvin Musiime-Kamali": 547 / 60}),
