@@ -493,7 +493,7 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
         parts.append(sort_header(column, label, sort_column, ascending))
     show_games = "games" in rows
     if show_games:
-        parts.append(sort_header("games", "Games", sort_column, ascending, definition=GAMES_DEFINITION))
+        parts.append(sort_header("games", "Team Games", sort_column, ascending, definition=GAMES_DEFINITION))
     for key, stat in zip(keys, stats, strict=True):
         label, definition = STAT_HEADERS[stat["key"]]
         if stat["key"] == "personal_tov" and live:
