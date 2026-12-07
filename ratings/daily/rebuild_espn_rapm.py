@@ -13,6 +13,17 @@ from player_ratings import ROOT, feed_rows, game_logs, key, roster_jersey_ids, r
 from rapm_repairs import MISSING_ROSTER_PLAYERS
 
 SOURCE_NOTES = {
+    "401929279": ("Temple and Penn log a contradictory Marsh/Griffiths out-in cycle across "
+                  "Gerhart's free throws at 2H 7:26. Removing the cycle matches the box minutes. "
+                  "Dez White's 2H 3:21 shot still has a disputed lineup.",
+                  "https://owlsports.com/sports/mens-basketball/stats/2026/penn/boxscore/16085"),
+    "401917382": ("Both school gamebooks record Hunt replacing Hughes at 1H 8:46, repeat "
+                  "the swap at 7:36, and record Hughes replacing Hunt at 6:23. "
+                  "Retain the 8:46 and 6:23 substitutions.",
+                  "https://gouvu.com/sports/mens-basketball/stats/2026-27/sacramento-state/boxscore/10483"),
+    "401911041": ("Both school gamebooks and ESPN list Habhab's putback before the "
+                  "logged same-clock miss and offensive rebound that precede it at 2H 9:25.",
+                  "https://ballstatesports.com/sports/mens-basketball/stats/2026-27/eastern-michigan/boxscore/14650"),
     "401929284": ("The Georgia game book records Markel Jennings entering and leaving at 14:14 "
                   "of the first half during Andrew Osasuyi's free throws.",
                   "https://georgiadogs.com/sports/mens-basketball/stats/2026-27/ucf/boxscore/26598"),
@@ -315,6 +326,35 @@ def espn_game(summary, event=""):
     if redundant or actors:
         plays = [replace(play, player=actors.get((play.period, play.clock, play.kind, play.player), play.player))
                  for play in plays if (play.period, play.clock, play.kind, play.player) not in redundant]
+    if event == "401929279":
+        cycle = {("out", "5176755"), ("in", "4884255"), ("out", "4884255"), ("in", "5176755")}
+        indices = [i for i, p in enumerate(plays)
+                   if (p.period, p.clock, p.team) == (2, 446, "218") and (p.kind, p.player) in cycle]
+        if [(plays[i].kind, plays[i].player) for i in indices] == [
+            ("out", "5176755"), ("in", "4884255"), ("out", "4884255"), ("in", "5176755"),
+        ] and [p.points for p in plays[indices[1] + 1:indices[2]] if p.kind == "free_throw"] == [1, 0]:
+            plays = [p for i, p in enumerate(plays) if i not in indices]
+    if event == "401917382":
+        actors = [("out", "5105981"), ("in", "5458673")]
+        def swap(clock):
+            return [i for i, p in enumerate(plays) if (p.period, p.clock, p.team) == (1, clock, "16")
+                    and p.kind in {"in", "out"} and p.player in {"5105981", "5458673"}]
+        original, repeated, reversed_swap = (swap(clock) for clock in (526, 456, 383))
+        if ([(plays[i].kind, plays[i].player) for i in original] == actors
+                and [(plays[i].kind, plays[i].player) for i in repeated] == actors
+                and [(plays[i].kind, plays[i].player) for i in reversed_swap]
+                == [("out", "5458673"), ("in", "5105981")]):
+            plays = [p for i, p in enumerate(plays) if i not in repeated]
+    if event == "401911041":
+        for i in range(len(plays) - 2):
+            block = plays[i:i + 3]
+            if (all((p.period, p.clock, p.team) == (2, 565, "2199") for p in block)
+                    and [(p.kind, p.player, p.points) for p in block] == [
+                        ("shot", "5242937", 2), ("shot", "5185239", 0),
+                        ("off_rebound", "5242937", 0),
+                    ]):
+                plays[i:i + 3] = [*block[1:], block[0]]
+                break
     if event in SHOT_CORRECTIONS:
         period, clock, original, corrected = SHOT_CORRECTIONS[event]
         index, = (i for i, p in enumerate(plays) if

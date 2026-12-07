@@ -27,6 +27,9 @@ def published_cutoff():
     efficiency = date.fromisoformat(row["efficiency_through_date"])
     if efficiency != date.fromisoformat(row["bpm_through_date"]):
         return None
+    expected_games = int(row["expected_games"])
+    if any(int(row[f"{metric}_games_included"]) != expected_games for metric in ("bpm", "rapm")):
+        return None
     return date.fromisoformat(row["through_date"])
 
 
