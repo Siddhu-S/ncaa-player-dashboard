@@ -230,27 +230,7 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key):
                     if download_ratings.status() == "error" else "Loading the daily ratings…")
         meta = current.iloc[0]
         season = int(meta["season"])
-        expected = int(meta["expected_games"])
-        projections = projections_for_season(season)
-        actual_through = (
-            meta["efficiency_through_date"] if daily_efficiency(current)
-            else projections["actual_through"] if projections else None
-        )
-        return ui.TagList(
-            ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}"),
-            ui.p(
-                f"BPM: {int(meta['bpm_games_included']):,} of {expected:,} games "
-                f"through {meta['bpm_through_date']} · "
-                f"RAPM: {int(meta['rapm_games_included']):,} of {expected:,} games "
-                f"through {meta['rapm_through_date']} "
-                f"({int(meta['rapm_excluded_possessions']):,} possessions excluded)"
-            ),
-            ui.p(f"Actual stats through {actual_through}") if actual_through else None,
-            ui.p(
-                f"Rest-of-season projections through {projections['updated_through']}. "
-                "Est. uses a Division I prior when a player-specific forecast is unavailable."
-            ) if projections else None,
-        )
+        return ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}")
 
     @reactive.calc
     def stats_board():
