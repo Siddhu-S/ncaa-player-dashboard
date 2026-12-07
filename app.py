@@ -35,7 +35,9 @@ from pages.five_in_five.data import (
     sort_section, watchlist_pool, watchlist_sections,
 )
 from pages.five_in_five.view import eligibility_badge, make_five_in_five_tab, render_watchlist_table
-from ratings.page.ratings_tab import CSV_URL as RATINGS_CSV_URL, ratings_tab_server, ratings_tab_ui
+from ratings.page.ratings_tab import (
+    CSV_URL as RATINGS_CSV_URL, ratings_tab_server, ratings_tab_ui, ratings_watchlist_player,
+)
 from ratings.projections.player_projections import lineup_forecast_payload
 
 HERE = Path(__file__).parent
@@ -5450,8 +5452,8 @@ app_ui = ui.page_fluid(
         ),
 
         ui.tags.nav(
-            dashboard_tab("d1", "Division I"),
             dashboard_tab("ratings", "Ratings", selected=True),
+            dashboard_tab("d1", "Division I"),
             dashboard_menu("Triton Tracker", dashboard_tab("hist", "Historical Players (beta)"),
                            primary=dashboard_tab("sim-beta", "Triton Tracker")),
             dashboard_tab("triton", "Triton Zone"),
@@ -5483,9 +5485,9 @@ app_ui = ui.page_fluid(
 
         ui.div({"id": "tab-content"},
 
-            make_division_i_tab(make_sidebar("d1", d1_df, d1_conferences), make_plot_area("d1")),
-
             ratings_tab_ui(selected=True),
+
+            make_division_i_tab(make_sidebar("d1", d1_df, d1_conferences), make_plot_area("d1")),
 
             ui.div({"id": "d2-tab", "class": "tab-panel"},
                    ui.div({"class": "body-grid"},
@@ -5542,7 +5544,7 @@ app_ui = ui.page_fluid(
                             .get(str(D1_CURRENT_SEASON), {}),
                             separators=(",", ":"),
                         ),
-                        "data-src": "lineup/index.html?v=20261204d",
+                        "data-src": "lineup/index.html?v=20261207a",
                     },
                     id="ucsd-lineup-frame",
                     title="UCSD lineup predictor",
@@ -5591,9 +5593,7 @@ def server(input, output, session):
     d3_dim    = reactive.Value(set())
     watchlist = reactive.Value(set())
     ratings_tab_server(
-        input, session,
-        watchlisted_players=lambda: (row for _, row, _, div in watchlist_rows(watchlist.get()) if div == "D-I"),
-        team_key=normalize_team_lookup_key,
+        input, session, watchlist=watchlist, roster=d1_df, team_key=normalize_team_lookup_key,
     )
     # Flipped once the browser has handed back its stored watchlist, so the
     # empty starting set is never written over what was already saved.
@@ -5940,6 +5940,7 @@ def server(input, output, session):
         legacy_ids = {} if D1_PREVIEW_SNAPSHOT else legacy_division_i_watchlist_ids()
         stored = {legacy_ids.get(pid, pid) for pid in stored if isinstance(pid, str)}
         restored = {pid for pid, *_ in watchlist_rows(stored)}
+        restored.update(pid for pid in stored if ratings_watchlist_player(pid))
         # Keep Division I saves that can reappear in a later snapshot.
         watchlist_unavailable.set({
             pid for pid in stored - restored if re.fullmatch(r"d1p(?:torvik-)?\d+", pid)
@@ -6032,18 +6033,28 @@ def server(input, output, session):
         return make_triton_tracker_content(triton_tracker_ids.get())
 
     # ── Watchlist toggle ──────────────────────────────────────────────────
+    def toggle_watchlist_player(pid):
+        curr = set(watchlist.get())
+        curr.discard(pid) if pid in curr else curr.add(pid)
+        watchlist.set(curr)
+        sync_radar_selection(curr)
+
     @reactive.effect
     @reactive.event(input.toggle_watchlist)
     def _toggle_watchlist():
         pid = input.toggle_watchlist()
         if not watchlist_rows([pid]):
             return
-        curr = set(watchlist.get())
-        curr.discard(pid) if pid in curr else curr.add(pid)
-        watchlist.set(curr)
-        sync_radar_selection(curr)
+        toggle_watchlist_player(pid)
         import random
         modal_req.set((pid, random.random()))
+
+    @reactive.effect
+    @reactive.event(input.ratings_watchlist_toggle)
+    def _toggle_ratings_watchlist():
+        pid = input.ratings_watchlist_toggle()
+        if ratings_watchlist_player(pid) or watchlist_rows([pid]):
+            toggle_watchlist_player(pid)
 
     # ── Legend dim (shared toggle_dim input across all three tabs) ────────
     @reactive.effect
@@ -7539,7 +7550,7 @@ def server(input, output, session):
                 ui.div({"class": "wl-empty"},
                        ui.div("☆", class_="wl-star"),
                        ui.div("No players starred yet."),
-                       ui.div("Open any player profile and click ☆ to add them here.",
+                       ui.div("Click ☆ in Ratings or on a player profile to save them here.",
                               style="color:var(--ink-3);max-width:280px;text-align:center;line-height:1.5")))
 
         cards = []
@@ -7576,6 +7587,20 @@ def server(input, output, session):
                            ui.div(ui.div(f"{r['fg']*100:.0f}%", class_="n"),
                                   ui.div("FG%", class_="l"), class_="wl-stat")),
                 ))
+
+        ratings_players = [(pid, ratings_watchlist_player(pid)) for pid in wl]
+        for pid, (name, team) in sorted(
+                (entry for entry in ratings_players if entry[1]), key=lambda entry: entry[1]):
+            cards.append(ui.div(
+                ui.tags.button(
+                    "★", type="button", class_="wl-remove", title="Remove from watchlist",
+                    aria_label=f"Remove {name} from Watchlist", data_player_id=pid,
+                    onclick="Shiny.setInputValue('ratings_watchlist_toggle',this.dataset.playerId,{priority:'event'})",
+                ),
+                ui.div(name, class_="wl-card-name"),
+                ui.div(f"{team} · Ratings", class_="wl-card-meta"),
+                class_="wl-card", style="cursor:default",
+            ))
 
         n   = len(wl)
         vis = "inline-block" if n else "none"

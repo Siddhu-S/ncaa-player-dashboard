@@ -1,7 +1,10 @@
 """The daily player ratings leaderboard in the Shiny dashboard."""
 import asyncio
+import base64
+import binascii
 import html
 import json
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -27,10 +30,24 @@ RATING_COLUMNS = (
 )
 PLAYER_COLUMNS = IDENTITY_COLUMNS + RATING_COLUMNS
 RATING_BOUNDARIES = {"epm", "bpm"}
-EPM_DEFINITION = (
-    "Estimated Plus-Minus, in points per 100 possessions. "
-    "Uses BPM as a starting estimate and adjusts it using lineup results."
-)
+RATING_DEFINITIONS = {
+    "bpm": (
+        "BPM (box plus-minus)",
+        "Estimating plus-minus through a player's box score stats, does not use actual plus-minus as an input. "
+        "Flaw: does not see non box score impact, such as off ball defense, etc.",
+    ),
+    "rapm": (
+        "RAPM (Regularized adjusted plus-minus)",
+        "Plus minus accounting for the teammates and opponents when the player is in a game, "
+        "uses only plus-minus as input. Flaw: if two teammates play together a lot, will spread the impact evenly",
+    ),
+    "epm": (
+        "EPM (Estimated Plus-Minus)",
+        "Combines BPM with the RAPM model to estimate a player's impact from box-score stats "
+        "and on-court plus-minus while accounting for teammates and opponents.",
+    ),
+}
+RATINGS_WATCHLIST_PREFIX = "ratings-"
 LOWER_IS_BETTER = {"tov", "personal_tov", "foul"}
 SAMPLE_COLUMNS = ("bpm_minutes", "rapm_possessions")
 GAMES_DEFINITION = "Tracked Division I games for the team, including games the player did not play."
@@ -50,6 +67,7 @@ def ratings_filter(control):
 def ratings_tab_ui(*, selected=False):
     return ui.div(
         {"id": "ratings-tab", "class": "tab-panel active" if selected else "tab-panel"},
+        ui.include_js(str(Path(__file__).with_name("tooltips.js")), method="inline"),
         ui.div(
             {"class": "triton-shell"},
             ui.div(
@@ -133,9 +151,15 @@ def read_ratings(raw):
     return frame
 
 
-def ratings_tab_server(input, session, *, watchlisted_players, team_key):
+def ratings_tab_server(input, session, *, watchlist, roster, team_key):
     snapshot = reactive.Value(None)
     sort = reactive.Value(("epm", False))
+    roster_ids = unique_player_ids(
+        zip(roster["name"].fillna("").map(name_key), roster["team"].fillna("").map(team_key)), roster["id"],
+    )
+    verified = roster.dropna(subset=["torvik_player_id"]) if "torvik_player_id" in roster else None
+    torvik_ids = unique_player_ids(verified["torvik_player_id"], verified["id"]) if verified is not None else {}
+    roster_torvik_ids = dict(zip(verified["id"], verified["torvik_player_id"])) if verified is not None else {}
 
     @reactive.extended_task
     async def download_ratings():
@@ -231,7 +255,25 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
     @reactive.calc
     def stats_board():
         frame = snapshot.get()
-        return with_stat_percentiles(frame) if frame is not None else None
+        if frame is None:
+            return None
+        board = with_stat_percentiles(frame)
+        projections = projections_for_season(int(frame["season"].iloc[0]))
+        crosswalk = projections["names"] if projections else {}
+        identities = list(frame[["player_name", "team"]].fillna("").itertuples(index=False, name=None))
+        normalized = [(name_key(player), team_key(team)) for player, team in identities]
+        key_counts = Counter(normalized)
+        profile_ids, ratings_ids = [], []
+        for (player, team), key in zip(identities, normalized):
+            name, team_name = key
+            torvik_id = crosswalk.get(team, {}).get(name)
+            same_team_id = roster_ids.get(key) if name and team_name and key_counts[key] == 1 else None
+            same_team_torvik_id = roster_torvik_ids.get(same_team_id)
+            if torvik_id and same_team_torvik_id and torvik_id != same_team_torvik_id:
+                same_team_id = None
+            profile_ids.append(torvik_ids.get(torvik_id) or same_team_id)
+            ratings_ids.append(ratings_watchlist_id(player, team) if player and team else None)
+        return board.assign(profile_id=profile_ids, ratings_id=ratings_ids)
 
     @reactive.calc
     def ratings_rows():
@@ -240,7 +282,8 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
             return None, 0
 
         if input.ratings_watchlist_only():
-            frame = filter_watchlist(frame, watchlisted_players(), team_key)
+            saved = watchlist.get()
+            frame = frame.loc[frame["profile_id"].isin(saved) | frame["ratings_id"].isin(saved)]
 
         bpm_min = input.ratings_bpm_min()
         bpm_max = input.ratings_bpm_max()
@@ -289,38 +332,32 @@ def ratings_tab_server(input, session, *, watchlisted_players, team_key):
         column, ascending = sort.get()
         if column not in rows:
             column, ascending = "rapm", False
-        return ui.HTML(render_ratings_board(rows, column, ascending))
+        return ui.HTML(render_ratings_board(rows, column, ascending, watchlist.get()))
 
 
-def filter_watchlist(frame, players, team_key):
-    if frame.empty:
-        return frame
-    saved_ids, saved_keys, keys_without_ids = set(), set(), set()
-    for player in players:
-        player_key = (name_key(player["name"]), team_key(player["team"]))
-        saved_keys.add(player_key)
-        player_id = player.get("torvik_player_id")
-        if pd.notna(player_id):
-            saved_ids.add(int(player_id))
-        else:
-            keys_without_ids.add(player_key)
-    if not saved_keys:
-        return frame.iloc[:0]
+def unique_player_ids(keys, player_ids):
+    index = pd.Series(list(keys), dtype=object)
+    unique = index.notna() & ~index.duplicated(keep=False)
+    return dict(zip(index[unique], player_ids.to_numpy()[unique]))
 
-    projections = projections_for_season(int(frame["season"].iloc[0]))
-    crosswalk = projections["names"] if projections else {}
-    names = frame["player_name"].fillna("").map(name_key)
-    teams = frame["team"].fillna("")
-    keys = pd.Series(list(zip(names, teams.map(team_key))), index=frame.index)
-    current_ids = pd.Series(
-        [crosswalk.get(team, {}).get(name) for team, name in zip(teams, names)],
-        index=frame.index,
-    )
-    # Keep transfers when their IDs match. Use same-team names as a fallback
-    # only when an ID is missing and the current name/team combination is unique.
-    unique_keys = ~keys.duplicated(keep=False)
-    fallback = unique_keys & (keys.isin(keys_without_ids) | (current_ids.isna() & keys.isin(saved_keys)))
-    return frame.loc[current_ids.isin(saved_ids) | fallback]
+
+def ratings_watchlist_id(player, team):
+    identity = json.dumps([player, team], ensure_ascii=False, separators=(",", ":"))
+    return RATINGS_WATCHLIST_PREFIX + base64.urlsafe_b64encode(identity.encode()).decode()
+
+
+def ratings_watchlist_player(player_id):
+    if not isinstance(player_id, str) or not player_id.startswith(RATINGS_WATCHLIST_PREFIX):
+        return None
+    try:
+        identity = json.loads(base64.urlsafe_b64decode(player_id[len(RATINGS_WATCHLIST_PREFIX):]))
+    except (binascii.Error, ValueError):
+        return None
+    if (isinstance(identity, list) and len(identity) == 2
+            and all(isinstance(part, str) and part for part in identity)
+            and ratings_watchlist_id(*identity) == player_id):
+        return identity
+    return None
 
 
 def skill_columns(frame):
@@ -420,23 +457,40 @@ def sort_header(column, label, sort_column, ascending, *, definition=None):
         cell_class = ' class="ratings-games-column"'
     click = f"Shiny.setInputValue('ratings_sort_click','{column}',{{priority:'event'}})"
     title = f' title="{html.escape(definition, quote=True)}"' if definition else ""
+    tooltip = f' aria-describedby="ratings-tip-{column}"' if column in RATING_DEFINITIONS else ""
     return (f'<th scope="col"{cell_class}{sort_attr}{title}>'
-            f'<button type="button" onclick="{click}">'
+            f'<button type="button" onclick="{click}"{tooltip}>'
             f'{label}{marker}</button></th>')
 
 
-def render_ratings_board(rows, sort_column, ascending):
+def watchlist_cell(player_id, player, team, saved):
+    if not player_id:
+        return '<td class="ratings-watchlist-column"></td>'
+    pressed = str(saved).lower()
+    star = "★" if saved else "☆"
+    action = "Remove from Watchlist" if saved else "Add to Watchlist"
+    return (
+        '<td class="ratings-watchlist-column">'
+        f'<button type="button" class="ratings-watchlist-star" aria-pressed="{pressed}" '
+        f'aria-label="Watchlist: {player}, {team}" title="{action}" '
+        f'data-player-id="{html.escape(player_id, quote=True)}" '
+        'onclick="Shiny.setInputValue(\'ratings_watchlist_toggle\',this.dataset.playerId,{priority:\'event\'})">'
+        f'{star}</button></td>'
+    )
+
+
+def render_ratings_board(rows, sort_column, ascending, watchlist):
     projections = projections_for_season(int(rows.iloc[0]["season"]))
     stats = skill_specs(rows, projections)
     live = daily_efficiency(rows)
     keys = skill_columns(rows)
     table_class = "triton-table ratings-table--frozen" if "epm" in rows else "triton-table"
     parts = [f'<table class="{table_class}" aria-label="Player Ratings"><thead><tr>',
-             '<th scope="col" class="triton-col-rank">#</th>']
+             '<th scope="col" class="triton-col-rank">#</th>',
+             '<th scope="col" class="ratings-watchlist-column" aria-label="Watchlist">☆</th>']
     rating_columns = [(column, label) for column, label in RATING_COLUMNS if column in rows]
     for column, label in (*IDENTITY_COLUMNS, *rating_columns):
-        parts.append(sort_header(column, label, sort_column, ascending,
-                                 definition=EPM_DEFINITION if column == "epm" else None))
+        parts.append(sort_header(column, label, sort_column, ascending))
     show_games = "games" in rows
     if show_games:
         parts.append(sort_header("games", "Games", sort_column, ascending, definition=GAMES_DEFINITION))
@@ -451,7 +505,10 @@ def render_ratings_board(rows, sort_column, ascending):
         team = html.escape(str(record.team)) if pd.notna(record.team) else "—"
         minutes = f"{record.bpm_minutes:,.1f}" if pd.notna(record.bpm_minutes) else "—"
         possessions = f"{record.rapm_possessions:,.0f}" if pd.notna(record.rapm_possessions) else "—"
-        parts.append(f'<tr><td class="triton-col-rank">{rank}</td>'
+        player_id = (record.ratings_id if record.ratings_id in watchlist
+                     else record.profile_id or record.ratings_id)
+        star_cell = watchlist_cell(player_id, player, team, player_id in watchlist)
+        parts.append(f'<tr><td class="triton-col-rank">{rank}</td>{star_cell}'
                      f'<td><div class="triton-table-player" title="{player}">{player}</div>'
                      '<div class="ratings-player-sample">'
                      f'<span title="Total minutes from BPM box scores">{minutes} min.</span> · '
@@ -472,4 +529,8 @@ def render_ratings_board(rows, sort_column, ascending):
                                    projection=projection or estimate, estimated=bool(estimate)))
         parts.append("</tr>")
     parts.append("</tbody></table>")
+    for column, _ in rating_columns:
+        name, description = RATING_DEFINITIONS[column]
+        parts.append(f'<div id="ratings-tip-{column}" class="ratings-tooltip" role="tooltip" '
+                     f'popover="manual"><strong>{html.escape(name)}</strong>{html.escape(description)}</div>')
     return "".join(parts)
