@@ -12,15 +12,10 @@ STAT_SPECS = tuple(
 
 
 def add_opportunities(totals, player, fraction, team, opponent, free_throw_weight):
-    """Sum the valid numerator and denominator together for estimated rates."""
+    """Accumulate game-level opportunities for block and usage rates."""
     shots = player["fga"] + free_throw_weight * player["fta"] + player["turnovers"]
     team_shots = team["fga"] + free_throw_weight * team["fta"] + team["turnovers"]
-    player_makes = player["two_made"] + player["threes"]
-    team_makes = team["two_made"] + team["threes"]
     opportunities = {
-        "ast": (player["assists"], fraction * team_makes - player_makes),
-        "orb": (player["orb"], fraction * (team["orb"] + opponent["drb"])),
-        "drb": (player["drb"], fraction * (team["drb"] + opponent["orb"])),
         "blk": (player["blocks"], fraction * opponent["two_attempts"]),
         "usage": (shots, fraction * team_shots),
     }
@@ -33,7 +28,7 @@ def add_opportunities(totals, player, fraction, team, opponent, free_throw_weigh
     totals["personal_plays"] += shots
 
 
-def rates(totals):
+def rates(totals, team):
     """Return ratios of season totals, leaving zero-opportunity rates undefined."""
     pairs = {
         "three": ("threes", "three_attempts"),
@@ -50,7 +45,16 @@ def rates(totals):
         "two_freq": ("two_attempts", "possessions"),
         "ftr": ("fta", "fga"),
     }
-    pairs.update({key: (f"{key}_count", f"{key}_exposure")
-                  for key in ("ast", "orb", "drb", "blk", "usage")})
-    return {key: float(totals[num] / totals[den]) for key, (num, den) in pairs.items()
-            if totals[den] > 0}
+    pairs.update({key: (f"{key}_count", f"{key}_exposure") for key in ("blk", "usage")})
+    result = {key: float(totals[num] / totals[den]) for key, (num, den) in pairs.items()
+              if totals[den] > 0}
+    minute_share = totals["minutes"] / team["game_minutes"]
+    pooled = {
+        "orb": (totals["orb"], minute_share * team["orb_opportunities"]),
+        "drb": (totals["drb"], minute_share * team["drb_opportunities"]),
+        "ast": (totals["assists"], minute_share * team["field_goals"]
+                - totals["two_made"] - totals["threes"]),
+    }
+    result.update({key: float(count / exposure) for key, (count, exposure) in pooled.items()
+                   if exposure > 0})
+    return result

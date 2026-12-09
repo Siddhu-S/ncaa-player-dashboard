@@ -27,10 +27,10 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_bo
 
 # Increment INPUT_RULES_VERSION when validation, source selection or curated
 # corrections change. The next successful run revalidates stored games.
-INPUT_RULES_VERSION = 19
+INPUT_RULES_VERSION = 20
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
-MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v1"
+MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v2"
 
 NCAA = "https://stats.ncaa.org/contests"
 # The NCAA catalog carries an old and a corrected contest for this game.
@@ -299,6 +299,28 @@ def espn_box(game, summary, teams, aliases, player_ids, jersey_ids, reviewed_ids
     return result
 
 
+def official_team_rebounds(summary, game, teams):
+    """Read the team-level rebound totals from the matching ESPN final box."""
+    try:
+        competition = summary["header"]["competitions"][0]
+        competitors = {entry["homeAway"]: entry for entry in competition["competitors"]}
+        boxes = {box["team"]["id"]: box for box in summary["boxscore"]["teams"]}
+        result = {}
+        for side in ("home", "away"):
+            entry = competitors[side]
+            if int(entry["score"]) != game[f"{side}_score"]:
+                return {}
+            box = boxes[entry["team"]["id"]]
+            stats = {stat["name"]: stat["displayValue"] for stat in box["statistics"]}
+            orb, drb = int(stats["offensiveRebounds"]), int(stats["defensiveRebounds"])
+            if min(orb, drb) < 0 or orb + drb == 0:
+                return {}
+            result[teams[game[f"{side}_team_id"]]] = {"orb": orb, "drb": drb}
+    except (IndexError, KeyError, TypeError, ValueError):
+        return {}
+    return result
+
+
 def valid_box(rows, game, teams, *, team_baskets=()):
     for side in ("home", "away"):
         box = [r for r in rows if r[47] == teams[game[f"{side}_team_id"]]]
@@ -488,6 +510,8 @@ def decision(rows, evidence, stamp, *, reason=None, excluded=0, review=False):
         payload = [rows, minutes_disputes] if minutes_disputes else rows
         if evidence.get("sportsdataverse_review"):
             payload = [payload, evidence["sportsdataverse_review"], evidence.get("selected")]
+        if evidence.get("team_rebounds"):
+            payload = [payload, evidence["team_rebounds"]]
         revision = hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()
     else:
         status = "needs_review" if review else "retry"
@@ -650,7 +674,9 @@ def little_rock_overtime(summary, regulation, regulation_plays, roster, player_i
     return rows, excluded
 
 
-def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_reviews=None):
+def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *,
+            source_reviews=None, prior_team_boxes=None):
+    prior_team_boxes = prior_team_boxes or {}
     source_reviews = source_reviews or {}
     school_boxes = load_school_boxes(season)
     school_urls = gamebook_urls(season)
@@ -1001,6 +1027,12 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *, source_r
             except (KeyError, TypeError, ValueError) as error:
                 school_review = {"url": url, "error": str(error)}
         box_evidence = dict(evidence, box_sources=sorted(candidates), source_errors=errors, conflicts=conflicts)
+        rebounds = official_team_rebounds(summary, game, teams) if summary else {}
+        prior_box = prior_team_boxes.get(gid) or {}
+        if not rebounds and prior_box.get("final_scores") == evidence["final_scores"]:
+            rebounds = prior_box.get("team_rebounds")
+        if rebounds:
+            box_evidence["team_rebounds"] = rebounds
         if school_review:
             box_evidence["school_box_review"] = school_review
             box_evidence["reported_box_conflicts"] = reported_conflicts
@@ -1105,6 +1137,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
                         games_with_exclusions=0, excluded_input_rows=0, pending_sportsdataverse=0)
                 for m in ("bpm", "rapm")}
     manifest, boxes = [], []
+    team_rebounds = {}
+    efficiency_coverage = Counter(official_rebound_games=0, player_rebound_fallback_games=0)
     minutes_disputes = set()
     groups = defaultdict(lambda: [0, 0])
     exposures, appearances, latest, roster = Counter(), defaultdict(set), {}, {}
@@ -1127,6 +1161,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
         manifest.append([gid, metric, status["revision"]])
         if metric == "bpm":
             boxes.extend(rows)
+            if evidence.get("team_rebounds"):
+                team_rebounds[rows[0][6]] = evidence["team_rebounds"]
             minutes_disputes.update(tuple(player) for player in evidence.get("minutes_disputes", []))
             continue
         played = date.fromisoformat(dates[gid])
@@ -1147,7 +1183,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
     } for game in games}
     bpm, bpm_through = season_bpm(boxes, season, cutoff, include_box_id=True,
                                   listed_positions=listed_positions, official_scores=official_scores,
-                                  include_efficiency=True)
+                                  include_efficiency=True, team_rebounds=team_rebounds,
+                                  efficiency_coverage=efficiency_coverage)
     rated_before_review = len(bpm)
     bpm = {key: row for key, row in bpm.items() if (row["team"], row["box_player_id"]) not in minutes_disputes}
     withheld = rated_before_review - len(bpm)
@@ -1175,7 +1212,7 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
         counts["missing_games"] = counts["expected_games"] - counts["included_games"]
     epm_players = sum("epm" in player["details"] for player in players)
     snapshot_coverage = dict(coverage, epm={"rated_players": epm_players},
-                             efficiency={"through_date": bpm_through})
+                             efficiency={"through_date": bpm_through, **efficiency_coverage})
     print(json.dumps(snapshot_coverage, sort_keys=True))
     summary_path = os.getenv("GITHUB_STEP_SUMMARY")
     if summary_path:
@@ -1195,6 +1232,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
             if withheld:
                 print(f"\n- BPM and EPM withheld for {withheld} players with unresolved playing time", file=summary)
             print(f"\n- EPM: {epm_players} players with both BPM and lineup data", file=summary)
+            print(f"\n- Efficiency rebound inputs: {efficiency_coverage['official_rebound_games']} official team boxes, "
+                  f"{efficiency_coverage['player_rebound_fallback_games']} player-total fallbacks", file=summary)
             if any(c["missing_games"] for c in coverage.values()):
                 print("\n| Game date | Game ID | Metric | Reason |\n|---|---|---|---|", file=summary)
                 for gid, played in sorted(dates.items(), key=lambda game: (game[1], game[0]), reverse=True):
@@ -1262,10 +1301,10 @@ def main():
         count = Counter()
         pending_writes = []
         dry_games, dry_statuses = [], []
-        source_reviews = {} if args.dry_run else store.load_source_review_inputs(season, dates)
+        source_reviews, prior_team_boxes = ({}, {}) if args.dry_run else store.load_source_review_inputs(season, dates)
         for game, sources, metrics in collect(inputs, scratch, season, cutoff, dates,
                                               {g["game_key"]: g for g in previous}, stamp,
-                                              source_reviews=source_reviews):
+                                              source_reviews=source_reviews, prior_team_boxes=prior_team_boxes):
             count.update(f"{metric}:{result['status']}" for metric, result in metrics.items())
             if args.dry_run:
                 dry_games.append(game)

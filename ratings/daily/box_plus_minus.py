@@ -140,7 +140,8 @@ def restore_mikalauskas(sides, player_id):
 
 
 def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positions=None,
-               official_scores=None, include_efficiency=False):
+               official_scores=None, include_efficiency=False, team_rebounds=None,
+               efficiency_coverage=None):
     listed_positions = listed_positions or {}
     games = defaultdict(lambda: defaultdict(list))
     mikalauskas_id = "ncaa:11641617"
@@ -158,6 +159,8 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
         restore_mikalauskas(games[missing_box], mikalauskas_id)
 
     totals = defaultdict(lambda: defaultdict(Counter))
+    team_opportunities = defaultdict(Counter)
+    team_rebounds = team_rebounds or {}
     names, last_dates = {}, {}
     matches, accepted_dates = [], []
     rejected = Counter()
@@ -197,9 +200,28 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
 
         if include_efficiency:
             team_totals = [{key: values.sum() for key, values in stats.items()} for _, stats in boxes]
+            rebounds = team_rebounds.get(game_id, {})
+            names_by_side = (first, second)
+            official = all(
+                rebound in rebounds.get(team, {}) and rebounds[team][rebound] >= team_totals[side][rebound]
+                for side, team in enumerate(names_by_side) for rebound in ("orb", "drb")
+            )
+            rebound_totals = [rebounds[team] for team in names_by_side] if official else team_totals
+            if efficiency_coverage is not None:
+                efficiency_coverage["official_rebound_games" if official else "player_rebound_fallback_games"] += 1
         for side, (team, rows, (minutes, stats)) in enumerate(
                 zip((first, second), (first_box, second_box), boxes)):
             team_minutes = fsum(minutes)
+            if include_efficiency:
+                # Accepted team boxes can differ slightly from the official duration
+                # because of displayed-minute rounding.
+                game_minutes = 40 + 5 * max(round((team_minutes - 200) / 25), 0)
+                team_opportunities[team].update(
+                    game_minutes=game_minutes,
+                    field_goals=team_totals[side]["two_made"] + team_totals[side]["threes"],
+                    orb_opportunities=rebound_totals[side]["orb"] + rebound_totals[1 - side]["drb"],
+                    drb_opportunities=rebound_totals[side]["drb"] + rebound_totals[1 - side]["orb"],
+                )
             for i in np.flatnonzero(minutes > 0):
                 source_id = str(rows[i][51])
                 player_id = source_id if ":" in source_id else str(int(rows[i][51]))
@@ -243,7 +265,7 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
                 "bpm_last_game": last_dates[team, player_id].isoformat(),
             }
             if include_efficiency:
-                result[player_id, team]["efficiency"] = efficiency.rates(counts)
+                result[player_id, team]["efficiency"] = efficiency.rates(counts, team_opportunities[team])
     print(f"BPM calculated for {len(result)} players from {len(matches)}/{len(games)} games. "
           f"Exclusions {dict(rejected)}")
     return result, max(accepted_dates).isoformat()
