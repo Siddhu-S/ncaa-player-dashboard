@@ -84,16 +84,28 @@ def game_batch(game, sources, metrics, run_id, stamp):
 def load_season(season, cutoff):
     games = json.loads(query(f"""select coalesce(jsonb_agg(to_jsonb(g) order by g.game_date,g.game_key),'[]')
         from ratings.games g where season={season} and game_date<='{cutoff}';"""))
-    # One JSON row per accepted game and metric avoids a large aggregate in Postgres.
+    # Keep the accepted player rows when source review disagrees. A team total
+    # independently verified against the final still applies to that game's box.
     lines = query(f"""select jsonb_build_object('game_key',s.game_key,'metric',s.metric,
         'revision',s.accepted_revision,'status',s.status,'reason',s.reason,
         'excluded_rows',s.excluded_rows,'rows',i.rows,
         'evidence',jsonb_build_object('minutes_disputes',coalesce(i.evidence->'minutes_disputes','[]'::jsonb),
                                     'sportsdataverse_review',i.evidence->'sportsdataverse_review',
-                                    'team_rebounds',i.evidence->'team_rebounds'))
+                                    'team_rebounds',coalesce(i.evidence->'team_rebounds',team_box.rebounds)))
         from ratings.game_metric_status s join ratings.games g using (season,game_key)
         left join ratings.game_inputs i on (s.season,s.game_key,s.metric,s.accepted_revision)=
           (i.season,i.game_key,i.metric,i.revision)
+        left join lateral (
+            select a.evidence->'team_rebounds' as rebounds
+            from ratings.validation_attempts a
+            where (a.season,a.game_key,a.metric)=(s.season,s.game_key,s.metric)
+              and s.metric='bpm' and i.rows is not null
+              and not (i.evidence ? 'team_rebounds')
+              and a.evidence ? 'team_rebounds'
+              and a.evidence->'final_scores'->'espn' =
+                  jsonb_build_object(g.home_team_id,g.home_score,g.away_team_id,g.away_score)
+            order by a.attempted_at desc, a.run_id desc limit 1
+        ) team_box on true
         where s.season={season} and g.game_date<='{cutoff}' order by g.game_date,g.game_key,s.metric;""")
     return games, [json.loads(line) for line in lines.splitlines()]
 
