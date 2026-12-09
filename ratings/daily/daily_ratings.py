@@ -30,7 +30,7 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_bo
 INPUT_RULES_VERSION = 20
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
-MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v2"
+MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v3"
 
 NCAA = "https://stats.ncaa.org/contests"
 # The NCAA catalog carries an old and a corrected contest for this game.
