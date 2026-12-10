@@ -73,3 +73,9 @@ the forecast job a short-lived download URL for that single object. Deploy
 the function with the SHA-256 digest of the bearer's token and store the token
 itself as `PROJECTION_WORKSPACE_TOKEN` in GitHub. A manual workflow run with
 `verify_workspace` enabled rebuilds both forecasts without publishing.
+
+`ucsd_featured_forecast.json` contains the two preseason forecasts for Chisom
+Okpara as a hypothetical UC San Diego addition. The same exporter runs his
+2025–26 Stanford profile with Big West and WCC destination settings. The
+featured card uses the preseason output because it models an addition to the
+roster without any UC San Diego games for him.

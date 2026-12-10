@@ -65,12 +65,18 @@ def projection_values(snapshot, name, team, mode):
 
 
 def lineup_forecast_payload(season, team):
-    """Package the Ratings forecast for one team's current roster."""
+    """Package the Ratings forecast for the roster and any featured scenarios."""
     snapshot = projections_for_season(season)
     if snapshot is None:
         return None
     wcc_path = Path(__file__).with_name("ucsd_wcc_forecast.json")
     wcc = json.loads(wcc_path.read_text(encoding="utf-8")) if team == "UC San Diego" and wcc_path.is_file() else {}
+    featured_path = Path(__file__).with_name("ucsd_featured_forecast.json")
+    featured = {}
+    if team == "UC San Diego" and featured_path.is_file():
+        featured_snapshot = json.loads(featured_path.read_text(encoding="utf-8"))
+        if featured_snapshot["season"] == season:
+            featured = featured_snapshot["players"]
     same_cutoff = wcc.get("season") == season and wcc.get("through") == snapshot["updated_through"]
     stats = snapshot["stats"]
     players = {}
@@ -95,4 +101,5 @@ def lineup_forecast_payload(season, team):
         ],
         "players": players,
         "wcc": wcc_players,
+        "featured": featured,
     }

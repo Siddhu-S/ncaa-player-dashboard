@@ -1208,7 +1208,7 @@ function openDrawer(id) {
   drawer.dataset.playerId = id;
   const bpm = lineupBpm(p);
   const currentRapm = currentImpact(p)?.rapm;
-  const priorRapm = PRIOR_IMPACT[id]?.rapm;
+  const prior = PRIOR_IMPACT[id];
   document.getElementById('drawer-tag').textContent = `#${p.num} · ${p.pos} · ${p.yr} · ${p.ht}`;
   document.getElementById('drawer-name').textContent = p.name;
   document.getElementById('drawer-sub').textContent =
@@ -1232,13 +1232,14 @@ function openDrawer(id) {
       + '</div>';
   })();
   document.getElementById('drawer-stats').innerHTML = `
-    <div class="ds-cell"><div class="ds-label">2026–27 EPM</div><div class="ds-val">${formatImpact(currentImpact(p)?.epm)}</div></div>
+    ${p !== FEATURED_PLAYER ? `<div class="ds-cell"><div class="ds-label">2026–27 EPM</div><div class="ds-val">${formatImpact(currentImpact(p)?.epm)}</div></div>` : ''}
     <div class="ds-cell"><div class="ds-label">2025–26 BPM</div><div class="ds-val">${formatImpact(bpm.prior)}</div></div>
     <div class="ds-cell"><div class="ds-label">2026–27 BPM</div><div class="ds-val">${formatImpact(bpm.current)}</div></div>
     <div class="ds-cell"><div class="ds-label">Blended BPM</div><div class="ds-val">${formatImpact(bpm.value)}</div></div>
-    <div class="ds-cell"><div class="ds-label">2025–26 RAPM</div><div class="ds-val">${formatImpact(priorRapm)}</div></div>
+    <div class="ds-cell"><div class="ds-label">2025–26 RAPM</div><div class="ds-val">${formatImpact(prior?.rapm)}</div></div>
     <div class="ds-cell"><div class="ds-label">2026–27 RAPM</div><div class="ds-val">${formatImpact(currentRapm)}</div></div>
     <div class="ds-cell"><div class="ds-label">Blended RAPM</div><div class="ds-val">${formatImpact(lineupRapm(p))}</div></div>
+    ${Number.isFinite(prior?.epm) ? `<div class="ds-cell"><div class="ds-label">2025–26 EPM</div><div class="ds-val">${formatImpact(prior.epm)}</div></div>` : ''}
     <div class="ds-cell"><div class="ds-label">TS%</div><div class="ds-val" style="color:${p.ts>=58?'var(--green)':p.ts>=54?'var(--gold)':'var(--muted)'}">${p.ts}</div></div>
     <div class="ds-cell"><div class="ds-label">USG%</div><div class="ds-val">${p.usg}</div></div>
     <div class="ds-cell"><div class="ds-label">A-Rate</div><div class="ds-val">${p.arate}%</div></div>
@@ -2284,7 +2285,7 @@ function candidateNote(player) {
 
 function recruitingRow(player, source) {
   const id = player.id;
-  const description = [player.ht, player.yr, player.pos, player.team, player.conf, player.division]
+  const description = [player.ht, player.yr, player.pos, player.team, player.sourceSeason, player.conf, player.division]
     .filter(Boolean).join(' · ');
   return `
     <div class="player-row" data-id="${id}" draggable="true" ondragstart="dragStart(event, '${id}')" ondragend="dragEnd(event)" onclick="openDrawer('${id}')">
@@ -2317,7 +2318,6 @@ function renderPortalRoster() {
   if (roster.dataset.playerIds === playerIds) return;
   roster.dataset.playerIds = playerIds;
   roster.innerHTML = candidates.map(player => recruitingRow(player, 'Transfer Portal')).join('');
-  document.getElementById('portal-roster-section').hidden = candidates.length === 0;
 }
 
 async function loadTransferPortal() {
@@ -2473,6 +2473,17 @@ function renderPortal() {
 // carries as much signal as the prior. Shooting stabilizes slowly, usage fast.
 const PRIOR = JSON.parse(JSON.stringify(PLAYERS));
 const ROSTER_IDS = new Map(Object.entries(PLAYERS).map(([id, player]) => [player, id]));
+// A hypothetical addition is selectable without entering the season tracker or its roster presets.
+const FEATURED_PLAYER = {
+  id: 'okpara', team: 'Stanford', sourceSeason: '2025–26', conf: 'ACC', fromConf: 'ACC',
+  name: 'Chisom Okpara', num: 10, pos: 'F', yr: 'Sr', ht: '6-8', htIn: 80,
+  obpr: 0.431, dbpr: -0.033, indDrtg: 106.9,
+  ts: 52.1, usg: 28.8, threeRate: 56 / 173, threePct: 30.4, arate: 15.6,
+  oreb: 6.4, dreb: 10.0, torate: 19.1, ftr: 66.5, stl: 2.3, blk: 1.4,
+  note: `<strong>2025–26 Stanford</strong> · 17 starts · 28.5 MPG · 13.9 PPG · 3.9 RPG.<br>
+    Historical ratings use 484.1 box-score minutes and 1,705 lineup possessions. UC San Diego projections use his Stanford profile and the selected conference.`,
+};
+PLAYERS[FEATURED_PLAYER.id] = FEATURED_PLAYER;
 // 2025–26 daily-model backfill through 2026-04-06, matched by name and prior school.
 // See ratings/README.md. Players without a verified season row are omitted.
 const PRIOR_IMPACT = {
@@ -2487,6 +2498,7 @@ const PRIOR_IMPACT = {
   suutela:     { bpm: -1.996, rapm: -0.087 },
   barno:       { bpm: -2.261, rapm: -0.354 },
   eaglestaff:  { bpm:  2.246, rapm:  3.671 },
+  okpara:      { bpm:  1.069, rapm:  0.623, epm: 0.523 },
 };
 // Final rotation ratings for 2021–22 through 2025–26, grouped by league and season.
 // Rows are [conference finish, BPM, RAPM]. WCC finishes and league sizes
@@ -2591,10 +2603,13 @@ function buildConferenceBenchmarks(ratings, conferences) {
   }));
 }
 
-function liveLineupScore(entries, metric, scale = 5) {
+function liveLineupScore(entries, metric, scale = 5, includeFeatured = false) {
   const active = entries.filter(([player, weight]) => player && weight > 0);
   const rated = active
-    .map(([player, weight]) => ({ value: currentImpact(player)?.[metric], weight }))
+    .map(([player, weight]) => ({
+      value: includeFeatured && metric === 'epm' ? lineupEpm(player) : currentImpact(player)?.[metric],
+      weight,
+    }))
     .filter(({ value }) => Number.isFinite(value));
   const score = active.length && active.length === rated.length
     ? scale * rated.reduce((sum, row) => sum + row.value * row.weight, 0) /
@@ -2693,6 +2708,7 @@ function renderLiveTier(panel, entries = []) {
 }
 
 function currentImpact(player) {
+  if (player === FEATURED_PLAYER) return null;
   // The roster's team field can still be their previous school.
   const team = ROSTER_IDS.has(player) ? 'UC San Diego' : player.team;
   return team ? liveRatings.get(ratingKey(player.name, team)) : null;
@@ -2707,14 +2723,18 @@ function blendImpact(prior, current) {
 function lineupBpm(player) {
   const id = ROSTER_IDS.get(player);
   const base = PRIOR[id] ?? player;
-  const prior = id ? PRIOR_IMPACT[id]?.bpm : player.bpr;
+  const prior = PRIOR_IMPACT[id ?? player.id]?.bpm ?? (id ? undefined : player.bpr);
   const manual = SEASON[id]?.bpr;
   const current = Number.isFinite(manual) ? manual : currentImpact(player)?.bpm;
   return { value: blendImpact(prior, current) ?? base.bpr, current, prior };
 }
 
+function lineupEpm(player) {
+  return player === FEATURED_PLAYER ? PRIOR_IMPACT[player.id].epm : currentImpact(player)?.epm;
+}
+
 function lineupRapm(player) {
-  return blendImpact(PRIOR_IMPACT[ROSTER_IDS.get(player)]?.rapm, currentImpact(player)?.rapm);
+  return blendImpact(PRIOR_IMPACT[ROSTER_IDS.get(player) ?? player.id]?.rapm, currentImpact(player)?.rapm);
 }
 
 function formatImpact(value, digits = 1) {
@@ -2726,7 +2746,7 @@ function selectImpactMetric(metric) {
   const label = metric.toUpperCase();
   document.getElementById('season-weight-control').hidden = metric === 'epm';
   document.getElementById('impact-metric-note').textContent = metric === 'epm'
-    ? 'EPM uses current-season Ratings and requires coverage for the entire selection.'
+    ? 'Lineup EPM uses current-season Ratings and Okpara’s 2025–26 Stanford rating. Every selected player needs EPM.'
     : 'Lineup scores blend the two seasons. Conference rankings use current-season Ratings.';
   document.querySelectorAll('[data-impact-title]').forEach(title => {
     title.textContent = title.dataset.impactTitle + ' ' + label;
@@ -2735,7 +2755,7 @@ function selectImpactMetric(metric) {
 }
 
 function playerImpactScore(player) {
-  if (ratingMetric === 'epm') return currentImpact(player)?.epm;
+  if (ratingMetric === 'epm') return lineupEpm(player);
   return ratingMetric === 'bpm' ? getEffectiveBpm(player) : lineupRapm(player);
 }
 
@@ -2803,9 +2823,9 @@ function renderHistoricalTier(id, score, playerCount, minutes) {
     document.getElementById(id + '-cutoffs').textContent = '';
     tier.textContent = rank ? rank.tier.toUpperCase() : '—';
     tier.style.color = rank ? 'var(--gold)' : 'var(--muted)';
-    detail.textContent = rank ? `${conference} · Proj. ${rank.rank} by live EPM`
+    detail.textContent = rank ? `${conference} · Proj. ${rank.rank} by lineup EPM`
       : playerCount < 5 && id === 'rating-tier' ? 'Select 5 players or assign rotation minutes'
-      : 'Complete live EPM coverage needed';
+      : 'Complete EPM coverage needed';
     return;
   }
   const fiveMan = id === 'rating-tier';
@@ -2864,7 +2884,7 @@ function renderLineupScore(scoreId, breakdownId, bpm = null, entries = [], scale
   }
   const rapm = total && covered === total ? scale * sum / total : null;
   const coverage = total && covered < total ? ` · ${covered}/${total} ${unit} rated` : '';
-  const epm = liveLineupScore(entries, 'epm', scale).score;
+  const epm = liveLineupScore(entries, 'epm', scale, true).score;
   const score = { epm, bpm, rapm }[ratingMetric];
   const scoreEl = document.getElementById(scoreId);
   scoreEl.textContent = formatImpact(score);
@@ -3382,6 +3402,7 @@ function initRatingsForecast() {
 }
 
 function playerForecast(id) {
+  if (id === FEATURED_PLAYER.id) return ratingsForecast?.featured?.[id]?.[forecastConference] ?? null;
   // Aaron's player records can list their previous school. Match roster players
   // against UCSD in the snapshot, never against the previous school or a recruit.
   if (!Object.hasOwn(PRIOR, id)) return null;
@@ -3395,6 +3416,7 @@ function playerForecast(id) {
 function rotationForecast(minuteMap) {
   let minutes = 0;
   let forecastMinutes = 0;
+  let featuredMinutes = 0;
   let threes = 0;
   let threeMakes = 0;
   let fieldGoals = 0;
@@ -3424,7 +3446,10 @@ function rotationForecast(minuteMap) {
       fga * adjTSof(player) * 0.00935;
 
     minutes += playerMinutes;
-    if (useForecast) forecastMinutes += playerMinutes;
+    if (useForecast) {
+      forecastMinutes += playerMinutes;
+      if (id === FEATURED_PLAYER.id) featuredMinutes += playerMinutes;
+    }
     threes += threeAttempts * playerMinutes;
     threeMakes += madeThrees * playerMinutes;
     fieldGoals += fga * playerMinutes;
@@ -3438,7 +3463,7 @@ function rotationForecast(minuteMap) {
 
   const percent = (numerator, denominator) => denominator > 0 ? 100 * numerator / denominator : null;
   return {
-    minutes, forecastMinutes,
+    minutes, forecastMinutes, featuredMinutes,
     three: percent(threeMakes, threes),
     threeRate: percent(threes, fieldGoals),
     efg: percent(effectiveMakes, fieldGoals),
@@ -3450,7 +3475,7 @@ function rotationForecast(minuteMap) {
   };
 }
 
-function renderProjectionSource(view, { minutes, forecastMinutes }) {
+function renderProjectionSource(view, { minutes, forecastMinutes, featuredMinutes }) {
   const status = document.getElementById(view + '-projection-source');
   if (!minutes) {
     status.textContent = 'Assign minutes to see projected stats.';
@@ -3459,7 +3484,9 @@ function renderProjectionSource(view, { minutes, forecastMinutes }) {
   const context = forecastConference === 'wcc' ? 'WCC scenario' : 'Big West';
   const fallback = minutes - forecastMinutes;
   const parts = [context];
-  if (forecastMinutes) parts.push(`Ratings for ${forecastMinutes} of ${minutes} min · Games through ${ratingsForecast.through}`);
+  const rosterForecastMinutes = forecastMinutes - featuredMinutes;
+  if (rosterForecastMinutes) parts.push(`Ratings for ${rosterForecastMinutes} of ${minutes} min · Games through ${ratingsForecast.through}`);
+  if (featuredMinutes) parts.push(`Okpara preseason forecast for ${featuredMinutes} min`);
   if (fallback) parts.push(`Aaron’s Big West inputs for ${fallback} min`);
   parts.push('Team efficiency uses Aaron’s model');
   status.textContent = parts.join(' · ');
@@ -3478,7 +3505,13 @@ function renderPlayerForecast(id) {
   const note = document.createElement('p');
   note.className = 'ratings-forecast-meta';
   const fallbackSource = forecastConference === 'wcc' ? 'Aaron’s Big West inputs' : 'Aaron’s inputs';
-  note.textContent = forecast ? 'Games through ' + ratingsForecast.through : `Rotation uses ${fallbackSource} for this player.`;
+  if (forecast) {
+    note.textContent = id === FEATURED_PLAYER.id
+      ? 'Preseason projection using 2025–26 Stanford data.'
+      : 'Games through ' + ratingsForecast.through;
+  } else {
+    note.textContent = `Rotation uses ${fallbackSource} for this player.`;
+  }
   details.append(note);
   if (forecast) {
     const grid = document.createElement('div');
@@ -3504,6 +3537,7 @@ function renderPlayerForecast(id) {
 }
 
 async function initApp() {
+  document.getElementById('featured-lineup-player').innerHTML = recruitingRow(FEATURED_PLAYER, 'Special Players');
   initRatingsForecast();
   for (const [id, { key }] of Object.entries(RATING_WEIGHTS)) {
     const slider = document.getElementById(id);

@@ -194,8 +194,6 @@ h1 span { color: var(--gold-bright); }
   line-height: 1.3;
 }
 
-.p-name.new-player { color: var(--gold); }
-
 .p-sub {
   font-size: 10px;
   color: var(--muted);

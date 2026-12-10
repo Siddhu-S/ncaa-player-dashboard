@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UCSD Tritons — 2026-27 Lineup Predictor</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="lineup.css?v=20261204d">
+<link rel="stylesheet" href="lineup.css?v=20261210b">
 </head>
 <body>
 
@@ -41,7 +41,7 @@
   <div class="roster-panel">
     <div class="panel-title">Roster · Score<br>Drag into slot · Click to view profile</div>
 
-    <div class="group-label">Returners</div>
+    <div class="group-label">Main Roster</div>
 
 
 
@@ -162,13 +162,11 @@
       <button class="add-btn" onclick="event.stopPropagation(); addToNextSlot('brooks')" id="btn-brooks">+</button>
     </div>
 
-    <div class="group-label" style="color: var(--gold);">New Additions</div>
-
     <div class="player-row" data-id="dotson" draggable="true" ondragstart="dragStart(event, 'dotson')" ondragend="dragEnd(event)" onclick="openDrawer('dotson')">
-      <div class="p-num" style="color: var(--gold);">4</div>
+      <div class="p-num">4</div>
       <div class="drag-handle">⠿</div>
       <div class="p-info">
-        <div class="p-name new-player">Kayde Dotson <span style="font-size:8px; background:var(--gold-tint); color:var(--gold-dim); border-radius:2px; padding:1px 4px; margin-left:4px;">MVC</span></div>
+        <div class="p-name">Kayde Dotson</div>
         <div class="p-sub">6-1 · Jr · PG/SG · Loyola Chicago</div>
       </div>
       <div>
@@ -179,10 +177,10 @@
     </div>
 
     <div class="player-row" data-id="suutela" draggable="true" ondragstart="dragStart(event, 'suutela')" ondragend="dragEnd(event)" onclick="openDrawer('suutela')">
-      <div class="p-num" style="color: var(--gold);">37</div>
+      <div class="p-num">37</div>
       <div class="drag-handle">⠿</div>
       <div class="p-info">
-        <div class="p-name new-player">Olavi Suutela</div>
+        <div class="p-name">Olavi Suutela</div>
         <div class="p-sub">6-10 · So · C/PF · Oregon St.</div>
       </div>
       <div>
@@ -193,10 +191,10 @@
     </div>
 
     <div class="player-row" data-id="barno" draggable="true" ondragstart="dragStart(event, 'barno')" ondragend="dragEnd(event)" onclick="openDrawer('barno')">
-      <div class="p-num" style="color: var(--gold);">1</div>
+      <div class="p-num">1</div>
       <div class="drag-handle">⠿</div>
       <div class="p-info">
-        <div class="p-name new-player">Rahmir Barno <span style="font-size:8px; background:var(--gold-tint); color:var(--gold-dim); border-radius:2px; padding:1px 4px; margin-left:4px;">ASUN</span></div>
+        <div class="p-name">Rahmir Barno</div>
         <div class="p-sub">6-0 · Jr · PG · FGCU</div>
       </div>
       <div>
@@ -207,10 +205,10 @@
     </div>
 
     <div class="player-row" data-id="johnson" draggable="true" ondragstart="dragStart(event, 'johnson')" ondragend="dragEnd(event)" onclick="openDrawer('johnson')">
-      <div class="p-num" style="color: var(--gold);">3</div>
+      <div class="p-num">3</div>
       <div class="drag-handle">⠿</div>
       <div class="p-info">
-        <div class="p-name new-player">Jordan Johnson <span style="font-size:8px; background:var(--gold-tint); color:var(--gold-dim); border-radius:2px; padding:1px 4px; margin-left:4px;">JUCO</span></div>
+        <div class="p-name">Jordan Johnson</div>
         <div class="p-sub">6-3 · Jr · PG/SG · Calhoun CC</div>
       </div>
       <div>
@@ -220,11 +218,11 @@
       <button class="add-btn" onclick="event.stopPropagation(); addToNextSlot('johnson')" id="btn-johnson">+</button>
     </div>
 
-        <div class="player-row" data-id="eaglestaff" draggable="true" ondragstart="dragStart(event, 'eaglestaff')" ondragend="dragEnd(event)" onclick="openDrawer('eaglestaff')">
-      <div class="p-num" style="color: var(--gold);">5</div>
+    <div class="player-row" data-id="eaglestaff" draggable="true" ondragstart="dragStart(event, 'eaglestaff')" ondragend="dragEnd(event)" onclick="openDrawer('eaglestaff')">
+      <div class="p-num">5</div>
       <div class="drag-handle">⠿</div>
       <div class="p-info">
-        <div class="p-name new-player">Treysen Eaglestaff <span style="font-size:8px; background:var(--gold-tint); color:var(--gold-dim); border-radius:2px; padding:1px 4px; margin-left:4px;">B12</span></div>
+        <div class="p-name">Treysen Eaglestaff</div>
         <div class="p-sub">6-6 · Sr · SG/SF · West Virginia</div>
       </div>
       <div>
@@ -235,10 +233,10 @@
     </div>
 
     <div class="player-row" data-id="holmes" draggable="true" ondragstart="dragStart(event, 'holmes')" ondragend="dragEnd(event)" onclick="openDrawer('holmes')">
-      <div class="p-num" style="color: var(--gold);">15</div>
+      <div class="p-num">15</div>
       <div class="drag-handle">⠿</div>
       <div class="p-info">
-        <div class="p-name new-player">Jake Holmes <span style="font-size:8px; background:var(--gold-tint); color:var(--gold-dim); border-radius:2px; padding:1px 4px; margin-left:4px;">NZ NBL</span></div>
+        <div class="p-name">Jake Holmes</div>
         <div class="p-sub">6-8 · Fr · PF/SF · Canterbury Rams</div>
       </div>
       <div>
@@ -250,10 +248,10 @@
 
     <div class="group-label">Watchlist</div>
     <div id="watchlist-roster"></div>
-    <div id="portal-roster-section" hidden>
-      <div class="group-label">Transfer Portal</div>
-      <div id="portal-roster"></div>
-    </div>
+
+    <div class="group-label">Special Players</div>
+    <div id="featured-lineup-player"></div>
+    <div id="portal-roster"></div>
 
   </div><!-- /roster-panel -->
 
@@ -286,7 +284,7 @@
       </div>
       <div class="ratings-feed-status">
         <span id="ratings-feed-status" role="status">Loading daily ratings…</span>
-        <span id="impact-metric-note">EPM uses current-season Ratings and requires coverage for the entire selection.</span>
+        <span id="impact-metric-note">Lineup EPM uses current-season Ratings and Okpara’s 2025–26 Stanford rating. Every selected player needs EPM.</span>
       </div>
     </div>
 
@@ -812,6 +810,6 @@
   <div class="drawer-note" id="drawer-note"></div>
 </div>
 
-<script src="lineup.js?v=20261207e"></script>
+<script src="lineup.js?v=20261210b"></script>
 </body>
 </html>
