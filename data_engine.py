@@ -735,10 +735,10 @@ def load_d1_data(
     df["pbp_dunk_missed"] = n("pbp_dunk_missed")
     df["pbp_dunk_assisted"] = n("pbp_dunk_assisted")
 
-    # Treat dunks as part of the rim bucket for assisted-rate summaries.
-    df["rim_made_total"] = df["pbp_rim_made"] + df["pbp_dunk_made"]
-    df["rim_missed_total"] = df["pbp_rim_missed"] + df["pbp_dunk_missed"]
-    df["rim_assisted_total"] = df["pbp_rim_assisted"] + df["pbp_dunk_assisted"]
+    # Torvik's rim counts already include dunks.
+    df["rim_made_total"] = df["pbp_rim_made"]
+    df["rim_missed_total"] = df["pbp_rim_missed"]
+    df["rim_assisted_total"] = df["pbp_rim_assisted"]
     df["rim_attempts_total"] = df["rim_made_total"] + df["rim_missed_total"]
     df["mid_attempts_total"] = df["pbp_mid_made"] + df["pbp_mid_missed"]
     df["three_attempts_total"] = df["pbp_three_made"] + df["pbp_three_missed"]
