@@ -2,9 +2,11 @@
 import asyncio
 import base64
 import binascii
+import csv
 import html
 import json
 from collections import Counter
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -162,12 +164,6 @@ def read_ratings(raw):
 def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_profile):
     snapshot = reactive.Value(None)
     sort = reactive.Value(("epm", False))
-    roster_ids = unique_player_ids(
-        zip(roster["name"].fillna("").map(name_key), roster["team"].fillna("").map(team_key)), roster["id"],
-    )
-    verified = roster.dropna(subset=["torvik_player_id"]) if "torvik_player_id" in roster else None
-    torvik_ids = unique_player_ids(verified["torvik_player_id"], verified["id"]) if verified is not None else {}
-    roster_torvik_ids = dict(zip(verified["id"], verified["torvik_player_id"])) if verified is not None else {}
 
     @reactive.extended_task
     async def download_ratings():
@@ -247,22 +243,15 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
         if frame is None:
             return None
         board = with_stat_percentiles(frame)
-        projections = projections_for_season(int(frame["season"].iloc[0]))
+        season = int(frame["season"].iloc[0])
+        projections = projections_for_season(season)
         crosswalk = projections["names"] if projections else {}
         identities = list(frame[["player_name", "team"]].fillna("").itertuples(index=False, name=None))
-        normalized = [(name_key(player), team_key(team)) for player, team in identities]
-        key_counts = Counter(normalized)
-        profile_ids, ratings_ids = [], []
-        for (player, team), key in zip(identities, normalized):
-            name, team_name = key
-            torvik_id = crosswalk.get(team, {}).get(name)
-            same_team_id = roster_ids.get(key) if name and team_name and key_counts[key] == 1 else None
-            same_team_torvik_id = roster_torvik_ids.get(same_team_id)
-            if torvik_id and same_team_torvik_id and torvik_id != same_team_torvik_id:
-                same_team_id = None
-            profile_ids.append(torvik_ids.get(torvik_id) or same_team_id)
-            ratings_ids.append(ratings_watchlist_id(player, team) if player and team else None)
-        return board.assign(profile_id=profile_ids, ratings_id=ratings_ids)
+        return board.assign(
+            profile_id=linked_profile_ids(identities, season, roster, team_key, crosswalk),
+            ratings_id=[ratings_watchlist_id(player, team) if player and team else None
+                        for player, team in identities],
+        )
 
     @reactive.effect
     @reactive.event(input.ratings_open_profile)
@@ -358,6 +347,66 @@ def unique_player_ids(keys, player_ids):
     index = pd.Series(list(keys), dtype=object)
     unique = index.notna() & ~index.duplicated(keep=False)
     return dict(zip(index[unique], player_ids.to_numpy()[unique]))
+
+
+@lru_cache(maxsize=1)
+def profile_aliases():
+    folder = Path(__file__).parent
+    teams = json.loads((folder / "profile_team_aliases.json").read_text(encoding="utf-8"))
+    with (folder / "profile_player_aliases.csv").open(newline="", encoding="utf-8") as file:
+        players = tuple(csv.DictReader(file))
+    return teams, players
+
+
+def linked_profile_ids(identities, season, roster, team_key, crosswalk):
+    """Resolve one current D-I profile per Ratings identity."""
+    team_aliases, player_aliases = profile_aliases()
+    aliases = {team_key(short): team_key(full) for short, full in team_aliases.items()}
+
+    def profile_team_key(team):
+        key = team_key(team)
+        return aliases.get(key, key)
+
+    roster_teams = roster["team"].fillna("").map(profile_team_key)
+    roster_by_name = unique_player_ids(
+        zip(roster["name"].fillna("").map(name_key), roster_teams), roster["id"],
+    )
+    by_torvik, roster_torvik = {}, {}
+    if "torvik_player_id" in roster:
+        verified = roster.dropna(subset=["torvik_player_id"])
+        by_torvik = unique_player_ids(verified["torvik_player_id"], verified["id"])
+        roster_torvik = dict(zip(verified["id"], verified["torvik_player_id"]))
+    teams_by_profile = dict(zip(roster["id"], roster_teams))
+    reviewed = {
+        (name_key(row["ratings_name"]), profile_team_key(row["ratings_team"])):
+            (int(row["torvik_player_id"]), name_key(row["profile_name"]))
+        for row in player_aliases if int(row["season"]) == season
+    }
+    normalized = [(name_key(name), profile_team_key(team)) for name, team in identities]
+    counts = Counter(normalized)
+    matches = []
+    for (_, team), key in zip(identities, normalized, strict=True):
+        name, school = key
+        unique_identity = bool(name and school and counts[key] == 1)
+        torvik_id = crosswalk.get(team, {}).get(name)
+        exact = roster_by_name.get(key) if unique_identity else None
+        exact_torvik = roster_torvik.get(exact)
+        alias = reviewed.get(key) if unique_identity else None
+        if alias:
+            alias_id, alias_name = alias
+            candidate = by_torvik.get(alias_id)
+            if candidate is None:
+                # A Division I profile can lack an ID when its shooting rows failed to join.
+                named = roster_by_name.get((alias_name, school))
+                if roster_torvik.get(named) in (None, alias_id):
+                    candidate = named
+            if teams_by_profile.get(candidate) == school:
+                matches.append(candidate if torvik_id in (None, alias_id) and exact in (None, candidate) else None)
+                continue
+        if torvik_id and exact_torvik and torvik_id != exact_torvik:
+            exact = None
+        matches.append(by_torvik.get(torvik_id) or exact)
+    return matches
 
 
 def ratings_watchlist_id(player, team):
