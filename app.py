@@ -2830,7 +2830,7 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
     return ui.modal(body,
                     title=ui.HTML(f"Player Profile <b>· {row['name']}</b> "
                                   f'<span class="div-badge">{division_label}</span>'),
-                    easy_close=True, size="xl", footer=None)
+                    easy_close=True, size="xl", footer=ui.modal_button("Close"))
 
 
 # ─────────────────────────────────────────────────────────────────────────
