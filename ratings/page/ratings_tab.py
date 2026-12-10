@@ -284,9 +284,14 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
         stats = [ui.tags.tr(ui.tags.th(label, scope="row"), ui.tags.td(format(value, formats[key])))
                  for key, label in columns.items() if pd.notna(value := player.get(key))]
         ui.modal_show(ui.modal(
-            ui.p(str(player["team"])),
-            ui.tags.table(ui.tags.tbody(*stats), class_="table"),
-            title=str(player["player_name"]), easy_close=True,
+            ui.div(ui.p(str(player["team"])), ui.tags.table(ui.tags.tbody(*stats), class_="table mb-0"),
+                   class_="p-3"),
+            title=ui.TagList(
+                str(player["player_name"]),
+                ui.tags.button(type="button", class_="btn-close ms-3",
+                               **{"data-bs-dismiss": "modal", "aria-label": "Close"}),
+            ),
+            easy_close=True, footer=None,
         ))
 
     @reactive.calc

@@ -2827,10 +2827,16 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                current_section,
                historical_section))
 
-    return ui.modal(body,
-                    title=ui.HTML(f"Player Profile <b>· {row['name']}</b> "
-                                  f'<span class="div-badge">{division_label}</span>'),
-                    easy_close=True, size="xl", footer=ui.modal_button("Close"))
+    return ui.modal(
+        body,
+        title=ui.TagList(
+            ui.HTML(f"Player Profile <b>· {row['name']}</b> "
+                    f'<span class="div-badge">{division_label}</span>'),
+            ui.tags.button(type="button", class_="btn-close ms-3",
+                           **{"data-bs-dismiss": "modal", "aria-label": "Close"}),
+        ),
+        easy_close=True, size="xl", footer=None,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────
