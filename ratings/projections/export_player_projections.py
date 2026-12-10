@@ -15,6 +15,9 @@ from .projection_keys import name_key
 
 SNAPSHOT_PATH = Path(__file__).with_name("player_projections.json")
 WCC_SNAPSHOT_NAME = "ucsd_wcc_forecast.json"
+FEATURED_SNAPSHOT_NAME = "ucsd_featured_forecast.json"
+FEATURED_PLAYER_ID = 77105  # Chisom Okpara, 2025–26 Stanford
+FEATURED_CONFERENCES = {"big-west": "BW", "wcc": "WCC"}
 SEASON = 2027
 PERCENT_STATS = {"three", "two", "ft", "ast", "orb", "drb", "usage", "personal_tov", "share"}
 RATIO_STATS = {"ftr"}
@@ -33,6 +36,38 @@ def write_roster(path, rows):
         writer = csv.DictWriter(output, fieldnames=["player_id", "destination_team", "destination_conf"])
         writer.writeheader()
         writer.writerows(rows)
+
+
+def run_forecast(workspace, roster, games, forecast_date, output):
+    subprocess.run([
+        sys.executable, "scripts/live_player_skills.py", "forecast",
+        "--roster", str(roster), "--games", str(games),
+        "--settings", "outputs/live_player_skills_v2/settings.json",
+        "--date", forecast_date.isoformat(), "--output", str(output),
+    ], cwd=workspace, check=True)
+
+
+def write_featured_snapshot(path, forecast_files, forecast_date, allowed_stats):
+    scenarios = {}
+    for scenario, forecast in forecast_files.items():
+        values = {}
+        for row in csv_rows(forecast):
+            stat = row["stat"]
+            if (int(row["player_id"]) != FEATURED_PLAYER_ID or row["player_name"] != "Chisom Okpara"
+                    or row["destination_team"] != "UC San Diego" or row["date"] != forecast_date.isoformat()
+                    or stat not in allowed_stats or stat in values or not row["preseason"]):
+                raise ValueError(f"Unexpected featured forecast row for {scenario}, {stat}")
+            value = float(row["preseason"])
+            if not math.isfinite(value) or value < 0 or (stat in PERCENT_STATS and value > 1):
+                raise ValueError(f"Invalid featured forecast for {scenario}, {stat}")
+            values[stat] = value
+        if set(values) != set(allowed_stats):
+            raise ValueError(f"Incomplete featured forecast for {scenario}")
+        scenarios[scenario] = values
+    payload = {"season": SEASON, "players": {"okpara": scenarios}}
+    draft = path.with_suffix(".tmp")
+    draft.write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    draft.replace(path)
 
 
 def write_wcc_snapshot(path, rows, forecast_date, data_through, snapshot):
@@ -183,12 +218,7 @@ def main(argv=None):
     print("NCAA roster:", dict(Counter(row["status"] for row in audit_rows)), flush=True)
 
     forecast_path = audit / "player_skills.csv"
-    subprocess.run([
-        sys.executable, "scripts/live_player_skills.py", "forecast",
-        "--roster", str(roster_path), "--games", str(games_path),
-        "--settings", "outputs/live_player_skills_v2/settings.json",
-        "--date", args.date.isoformat(), "--output", str(forecast_path),
-    ], cwd=workspace, check=True)
+    run_forecast(workspace, roster_path, games_path, args.date, forecast_path)
 
     forecasts = defaultdict(dict)
     labels = {}
@@ -292,14 +322,18 @@ def main(argv=None):
         write_roster(wcc_roster_path, [
             {**row, "destination_conf": "WCC"} for row in roster_rows if row["player_id"] in ucsd_ids
         ])
-        subprocess.run([
-            sys.executable, "scripts/live_player_skills.py", "forecast",
-            "--roster", str(wcc_roster_path), "--games", str(games_path),
-            "--settings", "outputs/live_player_skills_v2/settings.json",
-            "--date", args.date.isoformat(), "--output", str(wcc_forecast_path),
-        ], cwd=workspace, check=True)
+        run_forecast(workspace, wcc_roster_path, games_path, args.date, wcc_forecast_path)
         write_wcc_snapshot(args.output.with_name(WCC_SNAPSHOT_NAME), csv_rows(wcc_forecast_path),
                            args.date, data_through, payload)
+        featured_files = {}
+        for scenario, conference in FEATURED_CONFERENCES.items():
+            featured_roster = audit / f"ucsd_featured_{scenario}_roster.csv"
+            featured_forecast = audit / f"ucsd_featured_{scenario}_player_skills.csv"
+            write_roster(featured_roster, [dict(player_id=FEATURED_PLAYER_ID, destination_team="UC San Diego",
+                                                destination_conf=conference)])
+            run_forecast(workspace, featured_roster, games_path, args.date, featured_forecast)
+            featured_files[scenario] = featured_forecast
+        write_featured_snapshot(args.output.with_name(FEATURED_SNAPSHOT_NAME), featured_files, args.date, ALL_STATS)
     draft = args.output.with_suffix(".tmp")
     draft.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n",
                      encoding="utf-8")

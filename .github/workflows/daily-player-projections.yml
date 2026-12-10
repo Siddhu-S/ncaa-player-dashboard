@@ -125,6 +125,7 @@ jobs:
           path: |
             ${{ runner.temp }}/projections/player_projections.json
             ${{ runner.temp }}/projections/ucsd_wcc_forecast.json
+            ${{ runner.temp }}/projections/ucsd_featured_forecast.json
           if-no-files-found: error
           retention-days: 1
 
@@ -146,7 +147,7 @@ jobs:
         with:
           name: daily-projections
           path: ${{ runner.temp }}/projections
-      - name: Publish the forecast pair on main
+      - name: Publish the forecast snapshots on main
         id: publish
         run: |
           python - "$RUNNER_TEMP/projections" <<'PY'
@@ -154,17 +155,17 @@ jobs:
           import sys
           from pathlib import Path
           from ratings.projections.daily_projection_refresh import (
-              SNAPSHOT_PATH, WCC_SNAPSHOT_NAME, snapshot_cutoff, validate_pair,
+              FEATURED_SNAPSHOT_NAME, SNAPSHOT_PATH, WCC_SNAPSHOT_NAME, snapshot_cutoff, validate_pair,
           )
 
           draft = Path(sys.argv[1])
           season, cutoff = snapshot_cutoff(draft / SNAPSHOT_PATH.name)
           validate_pair(draft, season, cutoff)
           if (season, cutoff) > snapshot_cutoff(SNAPSHOT_PATH):
-              for name in (SNAPSHOT_PATH.name, WCC_SNAPSHOT_NAME):
+              for name in (SNAPSHOT_PATH.name, WCC_SNAPSHOT_NAME, FEATURED_SNAPSHOT_NAME):
                   shutil.copyfile(draft / name, SNAPSHOT_PATH.with_name(name))
           PY
-          git add ratings/projections/player_projections.json ratings/projections/ucsd_wcc_forecast.json
+          git add ratings/projections/player_projections.json ratings/projections/ucsd_wcc_forecast.json ratings/projections/ucsd_featured_forecast.json
           if git diff --cached --quiet; then
             exit 0
           fi

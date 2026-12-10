@@ -7,7 +7,9 @@ import gzip
 import json
 from pathlib import Path
 
-from .export_player_projections import SEASON, SNAPSHOT_PATH, WCC_SNAPSHOT_NAME, main as export
+from .export_player_projections import (
+    FEATURED_CONFERENCES, FEATURED_SNAPSHOT_NAME, SEASON, SNAPSHOT_PATH, WCC_SNAPSHOT_NAME, main as export,
+)
 
 
 def snapshot_cutoff(path):
@@ -63,6 +65,12 @@ def validate_pair(directory, season, cutoff):
         or set(wcc["players"]) != ucsd
     ):
         raise ValueError("The player and UCSD WCC forecasts do not form a complete pair at the Ratings cutoff")
+    featured = json.loads((directory / FEATURED_SNAPSHOT_NAME).read_text(encoding="utf-8"))
+    scenarios = featured["players"]["okpara"]
+    stats = {stat["key"] for stat in snapshot["stats"]}
+    if (featured["season"] != season or set(scenarios) != set(FEATURED_CONFERENCES)
+            or any(set(values) != stats for values in scenarios.values())):
+        raise ValueError("Incomplete UCSD featured player forecast")
 
 
 def main():
