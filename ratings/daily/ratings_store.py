@@ -91,7 +91,7 @@ def load_season(season, cutoff):
         'excluded_rows',s.excluded_rows,'rows',i.rows,
         'evidence',jsonb_build_object('minutes_disputes',coalesce(i.evidence->'minutes_disputes','[]'::jsonb),
                                     'sportsdataverse_review',i.evidence->'sportsdataverse_review',
-                                    'team_rebounds',coalesce(i.evidence->'team_rebounds',team_box.rebounds)))
+                                    'team_rebounds',coalesce(team_box.rebounds,i.evidence->'team_rebounds')))
         from ratings.game_metric_status s join ratings.games g using (season,game_key)
         left join ratings.game_inputs i on (s.season,s.game_key,s.metric,s.accepted_revision)=
           (i.season,i.game_key,i.metric,i.revision)
@@ -100,11 +100,13 @@ def load_season(season, cutoff):
             from ratings.validation_attempts a
             where (a.season,a.game_key,a.metric)=(s.season,s.game_key,s.metric)
               and s.metric='bpm' and i.rows is not null
-              and not (i.evidence ? 'team_rebounds')
+              and not (i.evidence ? 'team_rebounds_with_turnovers')
               and a.evidence ? 'team_rebounds'
+              and (not (i.evidence ? 'team_rebounds') or a.evidence ? 'team_rebounds_with_turnovers')
               and a.evidence->'final_scores'->'espn' =
                   jsonb_build_object(g.home_team_id,g.home_score,g.away_team_id,g.away_score)
-            order by a.attempted_at desc, a.run_id desc limit 1
+            order by (a.evidence ? 'team_rebounds_with_turnovers') desc,
+                     a.attempted_at desc, a.run_id desc limit 1
         ) team_box on true
         where s.season={season} and g.game_date<='{cutoff}' order by g.game_date,g.game_key,s.metric;""")
     return games, [json.loads(line) for line in lines.splitlines()]

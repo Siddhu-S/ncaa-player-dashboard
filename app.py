@@ -2827,10 +2827,16 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                current_section,
                historical_section))
 
-    return ui.modal(body,
-                    title=ui.HTML(f"Player Profile <b>· {row['name']}</b> "
-                                  f'<span class="div-badge">{division_label}</span>'),
-                    easy_close=True, size="xl", footer=None)
+    return ui.modal(
+        body,
+        title=ui.TagList(
+            ui.HTML(f"Player Profile <b>· {row['name']}</b> "
+                    f'<span class="div-badge">{division_label}</span>'),
+            ui.tags.button(type="button", class_="btn-close ms-3",
+                           **{"data-bs-dismiss": "modal", "aria-label": "Close"}),
+        ),
+        easy_close=True, size="xl", footer=None,
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -5592,8 +5598,10 @@ def server(input, output, session):
     d3_sel    = reactive.Value(None)
     d3_dim    = reactive.Value(set())
     watchlist = reactive.Value(set())
+    modal_req = reactive.Value(None)
     ratings_tab_server(
         input, session, watchlist=watchlist, roster=d1_df, team_key=normalize_team_lookup_key,
+        open_profile=lambda player_id: modal_req.set((player_id, object())),
     )
     # Flipped once the browser has handed back its stored watchlist, so the
     # empty starting set is never written over what was already saved.
@@ -5605,7 +5613,6 @@ def server(input, output, session):
     triton_tracker_visible_state = reactive.Value(False)
     radar_selected = reactive.Value([])
     radar_stat_selected = reactive.Value(DEFAULT_RADAR_STAT_KEYS)
-    modal_req = reactive.Value(None)
     modal_player = reactive.Value(None)
     modal_similarity_metric = reactive.Value("mahalanobis")
     modal_similarity_view = reactive.Value("current")

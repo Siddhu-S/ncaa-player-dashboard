@@ -210,6 +210,25 @@
   font-weight: 700;
 }
 
+#ratings-tab .triton-table .ratings-player-link {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#ratings-tab .ratings-player-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
 #ratings-tab .ratings-player-sample {
   margin-top: .2rem;
   color: var(--ink-2);
