@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from box_plus_minus import BOX_COLUMNS, complete_team_box, season_bpm
+from efficiency import EFFICIENCY_METHOD
 from daily_rapm import ESPN, PACIFIC, espn_scoreboards, fetch_json, recover_espn
 from player_ratings import (FEEDS, RAPM_HALF_LIFE_DAYS, RELEASES, ROOT, download, feed_rows,
                             key, lineup_ratings, ncaa_date, rapm_game_weight, roster_jersey_ids,
@@ -27,10 +28,10 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_bo
 
 # Increment INPUT_RULES_VERSION when validation, source selection or curated
 # corrections change. The next successful run revalidates stored games.
-INPUT_RULES_VERSION = 20
+INPUT_RULES_VERSION = 21
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
-MODEL_VERSION = INPUT_MODEL_VERSION + "+epm-bpm-prior-v1+efficiency-box-v3"
+MODEL_VERSION = f"{INPUT_MODEL_VERSION}+epm-bpm-prior-v1+{EFFICIENCY_METHOD}"
 
 NCAA = "https://stats.ncaa.org/contests"
 # The NCAA catalog carries an old and a corrected contest for this game.
@@ -300,7 +301,7 @@ def espn_box(game, summary, teams, aliases, player_ids, jersey_ids, reviewed_ids
 
 
 def official_team_rebounds(summary, game, teams):
-    """Read the team-level rebound totals from the matching ESPN final box."""
+    """Read team rebounds and turnovers from the matching ESPN final box."""
     try:
         competition = summary["header"]["competitions"][0]
         competitors = {entry["homeAway"]: entry for entry in competition["competitors"]}
@@ -315,7 +316,11 @@ def official_team_rebounds(summary, game, teams):
             orb, drb = int(stats["offensiveRebounds"]), int(stats["defensiveRebounds"])
             if min(orb, drb) < 0 or orb + drb == 0:
                 return {}
-            result[teams[game[f"{side}_team_id"]]] = {"orb": orb, "drb": drb}
+            team_box = {"orb": orb, "drb": drb}
+            turnovers = str(stats.get("totalTurnovers", stats.get("turnovers", ""))).strip()
+            if turnovers.isdecimal():
+                team_box["turnovers"] = int(turnovers)
+            result[teams[game[f"{side}_team_id"]]] = team_box
     except (IndexError, KeyError, TypeError, ValueError):
         return {}
     return result
@@ -1033,6 +1038,8 @@ def collect(inputs, scratch, season, cutoff, dates, previous, stamp, *,
             rebounds = prior_box.get("team_rebounds")
         if rebounds:
             box_evidence["team_rebounds"] = rebounds
+            if all("turnovers" in team_box for team_box in rebounds.values()):
+                box_evidence["team_rebounds_with_turnovers"] = True
         if school_review:
             box_evidence["school_box_review"] = school_review
             box_evidence["reported_box_conflicts"] = reported_conflicts
@@ -1138,7 +1145,8 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
                 for m in ("bpm", "rapm")}
     manifest, boxes = [], []
     team_rebounds = {}
-    efficiency_coverage = Counter(official_rebound_games=0, player_rebound_fallback_games=0)
+    efficiency_coverage = Counter(official_rebound_games=0, player_rebound_fallback_games=0,
+                                  official_turnover_games=0, player_turnover_fallback_games=0)
     minutes_disputes = set()
     groups = defaultdict(lambda: [0, 0])
     exposures, appearances, latest, roster = Counter(), defaultdict(set), {}, {}
@@ -1234,6 +1242,9 @@ def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
             print(f"\n- EPM: {epm_players} players with both BPM and lineup data", file=summary)
             print(f"\n- Efficiency rebound inputs: {efficiency_coverage['official_rebound_games']} official team boxes, "
                   f"{efficiency_coverage['player_rebound_fallback_games']} player-total fallbacks", file=summary)
+            print(f"\n- Efficiency turnover inputs: {efficiency_coverage['official_turnover_games']} official team boxes, "
+                  f"{efficiency_coverage['player_turnover_fallback_games']} games using player totals for at least one team",
+                  file=summary)
             if any(c["missing_games"] for c in coverage.values()):
                 print("\n| Game date | Game ID | Metric | Reason |\n|---|---|---|---|", file=summary)
                 for gid, played in sorted(dates.items(), key=lambda game: (game[1], game[0]), reverse=True):

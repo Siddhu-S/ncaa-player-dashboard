@@ -206,9 +206,21 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
                 rebound in rebounds.get(team, {}) and rebounds[team][rebound] >= team_totals[side][rebound]
                 for side, team in enumerate(names_by_side) for rebound in ("orb", "drb")
             )
-            rebound_totals = [rebounds[team] for team in names_by_side] if official else team_totals
+            official_turnovers = all(
+                rebounds.get(team, {}).get("turnovers", -1) >= box["turnovers"]
+                for team, box in zip(names_by_side, team_totals)
+            )
+            for team, box in zip(names_by_side, team_totals):
+                source = rebounds.get(team, {})
+                if official:
+                    box.update(orb=source["orb"], drb=source["drb"])
+                box["turnovers"] = max(box["turnovers"], source.get("turnovers", 0))
+            game_possessions = sum(efficiency.box_possessions(box) for box in team_totals) / 2
             if efficiency_coverage is not None:
                 efficiency_coverage["official_rebound_games" if official else "player_rebound_fallback_games"] += 1
+                efficiency_coverage[
+                    "official_turnover_games" if official_turnovers else "player_turnover_fallback_games"
+                ] += 1
         for side, (team, rows, (minutes, stats)) in enumerate(
                 zip((first, second), (first_box, second_box), boxes)):
             team_minutes = fsum(minutes)
@@ -216,11 +228,17 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
                 # Accepted team boxes can differ slightly from the official duration
                 # because of displayed-minute rounding.
                 game_minutes = 40 + 5 * max(round((team_minutes - 200) / 25), 0)
+                own, opponent = team_totals[side], team_totals[1 - side]
                 team_opportunities[team].update(
                     game_minutes=game_minutes,
-                    field_goals=team_totals[side]["two_made"] + team_totals[side]["threes"],
-                    orb_opportunities=rebound_totals[side]["orb"] + rebound_totals[1 - side]["drb"],
-                    drb_opportunities=rebound_totals[side]["drb"] + rebound_totals[1 - side]["orb"],
+                    game_possessions=game_possessions,
+                    field_goals=own["two_made"] + own["threes"],
+                    orb_opportunities=own["orb"] + opponent["drb"],
+                    drb_opportunities=own["drb"] + opponent["orb"],
+                    opponent_two_attempts=opponent["two_attempts"],
+                )
+                team_opportunities[team].update(
+                    {key: own[key] for key in ("orb", "fga", "fta", "points", "free_throws", "assists", "turnovers")}
                 )
             for i in np.flatnonzero(minutes > 0):
                 source_id = str(rows[i][51])
@@ -230,9 +248,6 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
                 fraction = 5 * minutes[i] / team_minutes
                 player.update(counts)
                 player.update(minutes=minutes[i], possessions=pace * fraction, games=1)
-                if include_efficiency:
-                    efficiency.add_opportunities(player, counts, fraction, team_totals[side],
-                                                 team_totals[1 - side], FT_WEIGHT)
                 names[team, player_id] = rows[i][48]
                 last_dates[team, player_id] = played
 
@@ -266,6 +281,7 @@ def season_bpm(game_rows, season, cutoff, *, include_box_id=False, listed_positi
             }
             if include_efficiency:
                 result[player_id, team]["efficiency"] = efficiency.rates(counts, team_opportunities[team])
+                result[player_id, team]["game_averages"] = efficiency.game_averages(counts)
     print(f"BPM calculated for {len(result)} players from {len(matches)}/{len(games)} games. "
           f"Exclusions {dict(rejected)}")
     return result, max(accepted_dates).isoformat()

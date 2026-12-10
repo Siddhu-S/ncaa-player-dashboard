@@ -4,11 +4,14 @@ import csv
 import io
 from pathlib import Path
 
-from efficiency import STAT_KEYS
+from efficiency import GAME_AVERAGE_KEYS, STAT_KEYS
 from ratings_store import query
 
 EFFICIENCY_COLUMNS = ",\n           ".join(
     f"p.details #>> '{{efficiency,{key}}}' as actual_{key}" for key in STAT_KEYS
+)
+GAME_AVERAGE_COLUMNS = ",\n           ".join(
+    f"p.details #>> '{{game_averages,{key}}}' as {key}" for key in GAME_AVERAGE_KEYS
 )
 TEAM_GAMES_CTE = """
     team_games as (
@@ -23,7 +26,7 @@ TEAM_GAMES_CTE = """
 EXPORT_SQL = f"""
 copy (
     with latest as (
-        select season, through_date, coverage, input_manifest
+        select season, through_date, coverage, input_manifest, model_version
         from ratings.snapshots
         order by season desc, through_date desc
         limit 1
@@ -34,6 +37,7 @@ copy (
            p.details->>'bpm_games' as bpm_games,
            p.details->>'rapm_games' as rapm_games,
            t.games as team_games,
+           {GAME_AVERAGE_COLUMNS},
            p.season, p.through_date,
            s.coverage #>> '{{bpm,through_date}}' as bpm_through_date,
            s.coverage #>> '{{rapm,through_date}}' as rapm_through_date,
@@ -43,6 +47,7 @@ copy (
            s.coverage #>> '{{rapm,excluded_input_rows}}' as rapm_excluded_possessions,
            p.details->>'epm' as epm,
            s.coverage->>'calculated_at' as calculated_at,
+           s.model_version,
            s.coverage #>> '{{efficiency,through_date}}' as efficiency_through_date,
            {EFFICIENCY_COLUMNS}
     from latest s join ratings.player_ratings p using (season, through_date)

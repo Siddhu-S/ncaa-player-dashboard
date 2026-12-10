@@ -5592,8 +5592,10 @@ def server(input, output, session):
     d3_sel    = reactive.Value(None)
     d3_dim    = reactive.Value(set())
     watchlist = reactive.Value(set())
+    modal_req = reactive.Value(None)
     ratings_tab_server(
         input, session, watchlist=watchlist, roster=d1_df, team_key=normalize_team_lookup_key,
+        open_profile=lambda player_id: modal_req.set((player_id, object())),
     )
     # Flipped once the browser has handed back its stored watchlist, so the
     # empty starting set is never written over what was already saved.
@@ -5605,7 +5607,6 @@ def server(input, output, session):
     triton_tracker_visible_state = reactive.Value(False)
     radar_selected = reactive.Value([])
     radar_stat_selected = reactive.Value(DEFAULT_RADAR_STAT_KEYS)
-    modal_req = reactive.Value(None)
     modal_player = reactive.Value(None)
     modal_similarity_metric = reactive.Value("mahalanobis")
     modal_similarity_view = reactive.Value("current")

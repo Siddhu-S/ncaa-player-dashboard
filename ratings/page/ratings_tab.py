@@ -12,7 +12,7 @@ from urllib.request import Request, urlopen
 import pandas as pd
 from shiny import reactive, render, ui
 
-from ratings.daily.efficiency import STAT_SPECS
+from ratings.daily.efficiency import EFFICIENCY_METHOD, GAME_AVERAGE_KEYS, STAT_SPECS
 from ratings.projections.player_projections import (
     STAT_HEADERS, format_projection, projection_values, projections_for_season,
 )
@@ -23,6 +23,12 @@ CSV_URL = (
     "ratings-data/player-ratings.csv"
 )
 IDENTITY_COLUMNS = (("player_name", "Player"), ("team", "Team"))
+GAME_AVERAGE_COLUMNS = dict(zip(GAME_AVERAGE_KEYS, ("PPG", "RPG", "APG"), strict=True))
+GAME_AVERAGE_DEFINITIONS = {
+    "ppg": "Points per game played in accepted Division I box scores",
+    "rpg": "Rebounds per game played in accepted Division I box scores",
+    "apg": "Assists per game played in accepted Division I box scores",
+}
 RATING_COLUMNS = (
     ("epm", "EPM"),
     ("rapm", "RAPM"),
@@ -139,6 +145,8 @@ def read_ratings(raw):
         frame[column] = pd.to_numeric(frame[column])
     if "team_games" in frame:
         frame["games"] = pd.to_numeric(frame["team_games"])
+    for column in GAME_AVERAGE_COLUMNS:
+        frame[column] = pd.to_numeric(frame[column], errors="coerce") if column in frame else float("nan")
     if "epm" in frame:
         frame["epm"] = pd.to_numeric(frame["epm"], errors="coerce")
         if not frame["epm"].notna().any():
@@ -151,7 +159,7 @@ def read_ratings(raw):
     return frame
 
 
-def ratings_tab_server(input, session, *, watchlist, roster, team_key):
+def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_profile):
     snapshot = reactive.Value(None)
     sort = reactive.Value(("epm", False))
     roster_ids = unique_player_ids(
@@ -176,7 +184,8 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key):
         frame = stats_board()
         if frame is None or column not in frame:
             return
-        if column not in dict(PLAYER_COLUMNS) and column != "games" and column not in skill_columns(frame):
+        if (column not in dict(PLAYER_COLUMNS) and column != "games"
+                and column not in GAME_AVERAGE_COLUMNS and column not in skill_columns(frame)):
             return
         current, ascending = sort.get()
         sort.set((column, not ascending if column == current else column in {"player_name", "team"}))
@@ -254,6 +263,31 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key):
             profile_ids.append(torvik_ids.get(torvik_id) or same_team_id)
             ratings_ids.append(ratings_watchlist_id(player, team) if player and team else None)
         return board.assign(profile_id=profile_ids, ratings_id=ratings_ids)
+
+    @reactive.effect
+    @reactive.event(input.ratings_open_profile)
+    def open_ratings_profile():
+        player_id = input.ratings_open_profile()
+        frame = stats_board()
+        if frame is None or not isinstance(player_id, str) or not player_id:
+            return
+        matches = frame.loc[frame["ratings_id"].eq(player_id)]
+        if len(matches) != 1:
+            return
+        player = matches.iloc[0]
+        if player["profile_id"]:
+            open_profile(player["profile_id"])
+            return
+        columns = {**dict(RATING_COLUMNS), "games": "Team Games", **GAME_AVERAGE_COLUMNS}
+        formats = {**dict.fromkeys(dict(RATING_COLUMNS), "+.2f"), "games": ".0f",
+                   **dict.fromkeys(GAME_AVERAGE_COLUMNS, ".1f")}
+        stats = [ui.tags.tr(ui.tags.th(label, scope="row"), ui.tags.td(format(value, formats[key])))
+                 for key, label in columns.items() if pd.notna(value := player.get(key))]
+        ui.modal_show(ui.modal(
+            ui.p(str(player["team"])),
+            ui.tags.table(ui.tags.tbody(*stats), class_="table"),
+            title=str(player["player_name"]), easy_close=True,
+        ))
 
     @reactive.calc
     def ratings_rows():
@@ -433,7 +467,7 @@ def sort_header(column, label, sort_column, ascending, *, definition=None):
     cell_class = ""
     if column in dict(RATING_COLUMNS):
         cell_class = f' class="{impact_classes(column)}"'
-    elif column == "games":
+    elif column == "games" or column in GAME_AVERAGE_COLUMNS:
         cell_class = ' class="ratings-games-column"'
     click = f"Shiny.setInputValue('ratings_sort_click','{column}',{{priority:'event'}})"
     title = f' title="{html.escape(definition, quote=True)}"' if definition else ""
@@ -463,6 +497,7 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
     projections = projections_for_season(int(rows.iloc[0]["season"]))
     stats = skill_specs(rows, projections)
     live = daily_efficiency(rows)
+    matched_efficiency = str(rows.iloc[0].get("model_version", "")).endswith(f"+{EFFICIENCY_METHOD}")
     keys = skill_columns(rows)
     table_class = "triton-table ratings-table--frozen" if "epm" in rows else "triton-table"
     parts = [f'<table class="{table_class}" aria-label="Player Ratings"><thead><tr>',
@@ -474,10 +509,20 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
     show_games = "games" in rows
     if show_games:
         parts.append(sort_header("games", "Team Games", sort_column, ascending, definition=GAMES_DEFINITION))
+    for column, label in GAME_AVERAGE_COLUMNS.items():
+        if column in rows:
+            parts.append(sort_header(column, label, sort_column, ascending,
+                                     definition=GAME_AVERAGE_DEFINITIONS[column]))
     for key, stat in zip(keys, stats, strict=True):
         label, definition = STAT_HEADERS[stat["key"]]
         if stat["key"] == "personal_tov" and live:
-            definition = "Turnovers ÷ (field goal attempts + 0.44 × free throw attempts + turnovers)"
+            label = "TO%"
+            definition = ("Turnovers ÷ Dean Oliver estimated player possessions" if matched_efficiency
+                          else "Turnovers ÷ (field goal attempts + 0.44 × free throw attempts + turnovers)")
+        elif stat["key"] == "usage" and matched_efficiency:
+            definition = "Dean Oliver player possessions ÷ estimated team offensive possessions while on court"
+        elif stat["key"] == "stl" and matched_efficiency:
+            definition = "Steals ÷ estimated game possessions at the player's season share of minutes"
         parts.append(sort_header(key, label, sort_column, ascending, definition=definition))
     parts.append("</tr></thead><tbody>")
     for rank, record in enumerate(rows.itertuples(index=False), start=1):
@@ -488,8 +533,16 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
         player_id = (record.ratings_id if record.ratings_id in watchlist
                      else record.profile_id or record.ratings_id)
         star_cell = watchlist_cell(player_id, player, team, player_id in watchlist)
+        player_name = player
+        if record.ratings_id:
+            player_name = (
+                '<button type="button" class="ratings-player-link" '
+                f'data-player-id="{html.escape(record.ratings_id, quote=True)}" '
+                'onclick="Shiny.setInputValue(\'ratings_open_profile\',this.dataset.playerId,{priority:\'event\'})">'
+                f'{player}</button>'
+            )
         parts.append(f'<tr><td class="triton-col-rank">{rank}</td>{star_cell}'
-                     f'<td><div class="triton-table-player" title="{player}">{player}</div>'
+                     f'<td><div class="triton-table-player" title="{player}">{player_name}</div>'
                      '<div class="ratings-player-sample">'
                      f'<span title="Total minutes from BPM box scores">{minutes} min.</span> · '
                      f'<span title="Total possessions tracked for RAPM">{possessions} poss.</span></div></td>'
@@ -501,6 +554,11 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
         if show_games:
             games = f"{int(record.games):,}" if pd.notna(record.games) else "—"
             parts.append(f'<td class="ratings-games-column">{games}</td>')
+        for column in GAME_AVERAGE_COLUMNS:
+            if column in rows:
+                value = getattr(record, column)
+                formatted = f"{value:.1f}" if pd.notna(value) else "—"
+                parts.append(f'<td class="ratings-games-column">{formatted}</td>')
         for key, stat in zip(keys, stats, strict=True):
             value = format_projection(getattr(record, key), stat)
             projection = format_projection(getattr(record, f"proj_{key}"), stat)
