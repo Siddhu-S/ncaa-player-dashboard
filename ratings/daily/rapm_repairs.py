@@ -30,6 +30,10 @@ MISSING_ROSTER_PLAYERS = {
     # LSU's game book and roster confirm #12 before the NCAA roster export lists him.
     # https://lsusports.net/sports/mb/roster/player/rj-luis-jr
     ("627249", "RJ LUIS JR."): ("espn:5106035", "RJ Luis Jr."),
+    # DePaul's roster and Maine game book identify Maclin as #7. ESPN's box
+    # still shows #0 and the NCAA season roster has no row for him.
+    # https://depaulbluedemons.com/sports/mens-basketball/stats/2026-27/maine/boxscore/6896
+    ("627485", "BRANDON.MACLIN"): ("espn:5241737", "Brandon Maclin"),
 }
 # In these games the named player checked in at the same dead ball as the
 # phantom TEAM substitutions and was absent from the following lineup.

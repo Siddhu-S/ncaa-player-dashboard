@@ -92,6 +92,9 @@ SUBSTITUTION_ACTORS = {
 }
 # Independent school boxes and play-by-play corroborate these replay times.
 VERIFIED_REPLAY_MINUTES = {
+    # DePaul's play-by-play records Jacques's only stint from 12:02 to 8:55.
+    "401909509": ("https://depaulbluedemons.com/sports/mens-basketball/stats/2026-27/maine/boxscore/6896",
+                  {"Wilson Jacques": 187 / 60}),
     # Both school logs show Robinson's only stint from 1H 8:05 to 5:12.
     # The school boxes round it to three minutes; ESPN's box lists four.
     "401911340": ("https://goairforcefalcons.com/sports/mens-basketball/stats/2026/navy/boxscore/27073",
