@@ -264,14 +264,20 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
         if len(matches) != 1:
             return
         player = matches.iloc[0]
+        ratings_usage = None
+        if daily_efficiency(frame):
+            usage = player["actual_usage"]
+            ratings_usage = f"{usage:.1%}" if pd.notna(usage) else "—"
         if player["profile_id"]:
-            open_profile(player["profile_id"])
+            open_profile(player["profile_id"], ratings_usage)
             return
         columns = {**dict(RATING_COLUMNS), "games": "Team Games", **GAME_AVERAGE_COLUMNS}
         formats = {**dict.fromkeys(dict(RATING_COLUMNS), "+.2f"), "games": ".0f",
                    **dict.fromkeys(GAME_AVERAGE_COLUMNS, ".1f")}
         stats = [ui.tags.tr(ui.tags.th(label, scope="row"), ui.tags.td(format(value, formats[key])))
                  for key, label in columns.items() if pd.notna(value := player.get(key))]
+        if ratings_usage is not None:
+            stats.append(ui.tags.tr(ui.tags.th("USG%", scope="row"), ui.tags.td(ratings_usage)))
         ui.modal_show(ui.modal(
             ui.div(ui.p(str(player["team"])), ui.tags.table(ui.tags.tbody(*stats), class_="table mb-0"),
                    class_="p-3"),
