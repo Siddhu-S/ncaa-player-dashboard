@@ -1,0 +1,2 @@
+# Browser Python needs the IANA timezone database for dashboard timestamps.
+tzdata
