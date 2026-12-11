@@ -630,7 +630,9 @@ function updateRatings() {
   }
 
   renderHistoricalTier('rating-tier', totalMinAssigned > 0 ? rotationScore : startingScore,
-    players.length, totalMinAssigned);
+    ratingMetric === 'epm' && totalMinAssigned > 0
+      ? Object.values(playerMinMap).filter(minutes => minutes > 0).length : players.length,
+    totalMinAssigned);
   renderLiveTier('rating', totalMinAssigned
     ? Object.entries(playerMinMap).map(([id, minutes]) => [PLAYERS[id], minutes])
     : players.length === 5 ? players.map(player => [player, 1]) : []);
@@ -721,6 +723,20 @@ function updateRatings() {
   window._offFloor = projOffRtgFloor;
   window._offCeil  = projOffRtgCeil;
   updateProjectionTable(projOffRtg, projDRtg, proj3Pct, proj3PR, projFTR, projOReb, projTORate, projDReb, projOffRtgFloor, projOffRtgCeil);
+  standingsProjection = players.length === 5 && totalMinAssigned > 0 ? {
+    team: 'UCSD 2026–27 projection',
+    projection: true,
+    score: rotationScore,
+    netrtg: projOffRtg - projDRtg,
+    ortg: projOffRtg,
+    drtg: projDRtg,
+    efgO: projEFG,
+    threeO: proj3Pct,
+    threeRate: proj3PR,
+    ftr: projFTR,
+    orbO: projOReb,
+    toO: projTORate,
+  } : null;
   renderStandingsTable();
 
   // Keep spacing score hidden but computed for generateFitAssessment
@@ -755,6 +771,8 @@ function setBar(id, val, min, max) {
 }
 
 function resetRatings() {
+  standingsProjection = null;
+  renderStandingsTable();
   renderLineupScore('rating-bpr', 'starting-rapm');
   renderLineupScore('rating-rotation', 'rotation-rapm');
   renderHistoricalTier('rating-tier', null, 0, 0);
@@ -1312,11 +1330,12 @@ function buildSkillTranslation(p) {
   '</div>';
 }
 
+let standingsProjection = null;
+
 const BW_STANDINGS = [
   { team: 'UC Irvine', bpm: 12.6,       rec: '23-12', conf: '15-5',  netrtg: +5.71, ortg: 104.6, drtg: 98.9,  adjT: 68.4, oe: 106.7, de: 95.7,  efgO: 51.5, efgD: 44.5, toO: 17.9, orbO: 31.9, threeO: 36.1, threeD: 32.6, ftr: 35.9, threeRate: 28.0, color: 'var(--blue-light)' },
   { team: 'Hawaii', bpm: 11.1,          rec: '24-9',  conf: '14-6',  netrtg: +5.58, ortg: 107.2, drtg: 101.6, adjT: 69.8, oe: 107.9, de: 100.9, efgO: 52.8, efgD: 48.3, toO: 18.4, orbO: 29.2, threeO: 32.9, threeD: 30.7, ftr: 41.4, threeRate: 39.8, color: 'var(--green)' },
   { team: 'UC San Diego',    rec: '23-11', conf: '12-8',  netrtg: +4.30, ortg: 107.8, drtg: 103.5, adjT: 67.3, oe: 103.0, de: 100.4, efgO: 50.4, efgD: 48.3, toO: 17.0, orbO: 25.6, threeO: 30.9, threeD: 31.9, ftr: 31.2, threeRate: 42.3, color: '#c8a84b', highlight: true },
-  { team: '↗ UCSD 2026-27', rec: 'PROJ',  conf: '—',    netrtg: +7.0,  ortg: 108.5, drtg: 101.5, adjT: 68.5, oe: 107.5, de: 100.8, efgO: 52.5, efgD: 48.0, toO: 16.8, orbO: 29.5, threeO: 35.0, threeD: 31.5, ftr: 36.5, threeRate: 45.0, color: '#c8a84b', projection: true },
   { team: 'Cal St. Fullerton', bpm: 4.9,rec:'18-16', conf: '12-8',  netrtg: +0.02, ortg: 109.3, drtg: 109.3, adjT: 72.9, oe: 108.0, de: 106.3, efgO: 52.6, efgD: 54.6, toO: 15.0, orbO: 23.5, threeO: 35.7, threeD: 33.9, ftr: 51.4, threeRate: 34.2, color: 'var(--muted)' },
   { team: 'CSUN', bpm: 4.9,            rec: '20-14', conf: '12-8',  netrtg: -0.68, ortg: 108.9, drtg: 109.6, adjT: 73.6, oe: 107.2, de: 104.9, efgO: 51.3, efgD: 50.7, toO: 17.1, orbO: 32.9, threeO: 32.0, threeD: 34.5, ftr: 34.2, threeRate: 32.0, color: 'var(--red)' },
   { team: 'UC Santa Barbara', bpm: 7.2, rec:'18-14', conf: '11-9',  netrtg: +2.95, ortg: 113.3, drtg: 110.8, adjT: 64.4, oe: 113.8, de: 107.3, efgO: 56.0, efgD: 51.5, toO: 19.0, orbO: 30.4, threeO: 38.3, threeD: 31.9, ftr: 53.6, threeRate: 44.1, color: 'var(--muted)' },
@@ -1389,8 +1408,9 @@ function renderStandingsTable() {
   if (!el) return;
 
   const cols = [
-    { label: 'Team',      key: 'team',      w: '120px' },
-    { label: 'Conf',      key: 'conf',      w: '46px' },
+    { label: 'Team',      key: 'team',      w: '145px' },
+    { label: 'Conf W–L',  key: 'conf',      w: '63px' },
+    { label: 'Rot. score', key: 'score',    w: '56px' },
     { label: 'NetRtg',   key: 'netrtg',    w: '56px' },
     { label: 'ORtg',     key: 'ortg',      w: '48px' },
     { label: 'DRtg',     key: 'drtg',      w: '48px' },
@@ -1413,14 +1433,16 @@ function renderStandingsTable() {
   html += `</div>`;
 
   // Get min/max for each numeric col for coloring
-  const numCols = cols.filter(c => c.key !== 'team' && c.key !== 'conf');
+  const numCols = cols.filter(c => !['team', 'conf', 'score'].includes(c.key));
   const minMax = {};
   numCols.forEach(c => {
     const vals = BW_STANDINGS.map(t => t[c.key]);
     minMax[c.key] = { min: Math.min(...vals), max: Math.max(...vals) };
   });
 
-  BW_STANDINGS.forEach(t => {
+  const rows = BW_STANDINGS.flatMap(team => team.highlight && standingsProjection
+    ? [team, standingsProjection] : [team]);
+  rows.forEach(t => {
     const isUCSD = t.highlight;
     const isProj = t.projection;
     const rowBg = isProj ? 'var(--gold-tint)' : isUCSD ? 'color-mix(in srgb, var(--gold) 5%, transparent)' : 'transparent';
@@ -1700,19 +1722,6 @@ function updateProjectionTable(projOrtg, projDrtg, proj3Pct, proj3PR, projFTR, p
   setDelta('delta-oreb',    (projOReb ?? NaN) - actual.oreb,        '%', 'higher');
   setDelta('delta-torate',  (projTORate ?? NaN) - actual.torate,    '%', 'lower');
   setDelta('delta-dreb',    (projDReb ?? NaN) - actual.dreb,      '%', 'higher');
-
-  // Also update BW standings projected row
-  const projRow = BW_STANDINGS.find(t => t.projection);
-  if (projRow) {
-    projRow.netrtg = +netrtg.toFixed(1);
-    projRow.ortg   = +projOrtg.toFixed(1);
-    projRow.drtg   = +projDrtg.toFixed(1);
-    projRow.threeO = proj3Pct === null ? null : +proj3Pct.toFixed(1);
-    projRow.threeRate = proj3PR === null ? null : +proj3PR.toFixed(1);
-    projRow.ftr    = projFTR === null ? null : +projFTR.toFixed(1);
-    projRow.orbO   = projOReb === null ? null : +projOReb.toFixed(1);
-    projRow.toO    = projTORate === null ? null : +projTORate.toFixed(1);
-  }
 }
 
 
@@ -2066,7 +2075,7 @@ function nmUpdateStats() {
   // ── BPM + TIER ─────────────────────────────────────────────
   const rotationBPM = 5 * filled.reduce((sum, { p, m }) => sum + getEffectiveBpm(p) * m, 0) / totalMins;
   const rotationScore = renderLineupScore('nm-bpm', 'nineman-rapm', rotationBPM, filled.map(({ p, m }) => [p, m]), 5, 'min');
-  renderHistoricalTier('nm-tier', rotationScore, filled.length, totalMins);
+  renderHistoricalTier('nm-tier', rotationScore, filled.filter(({ m }) => m > 0).length, totalMins);
   renderLiveTier('nm', filled.map(({ p, m }) => [p, m]));
   const bpmDesc = document.getElementById('nm-bpm-desc');
   if (bpmDesc) bpmDesc.textContent = `Minutes-weighted · ${totalMins} min assigned`;
@@ -2603,11 +2612,11 @@ function buildConferenceBenchmarks(ratings, conferences) {
   }));
 }
 
-function liveLineupScore(entries, metric, scale = 5, includeFeatured = false) {
+function liveLineupScore(entries, metric, scale = 5) {
   const active = entries.filter(([player, weight]) => player && weight > 0);
   const rated = active
     .map(([player, weight]) => ({
-      value: includeFeatured && metric === 'epm' ? lineupEpm(player) : currentImpact(player)?.[metric],
+      value: metric === 'epm' ? lineupEpm(player) : currentImpact(player)?.[metric],
       weight,
     }))
     .filter(({ value }) => Number.isFinite(value));
@@ -2630,7 +2639,7 @@ function liveConferenceRank(score, scores) {
   const field = otherTeams.length + 1;
   const tier = rank === 1 ? 'Leader' : rank <= 3 ? 'Top 3'
     : rank <= Math.ceil(field / 2) ? 'Top half' : 'Bottom half';
-  return { rank, tier };
+  return { rank, field, tier };
 }
 
 function renderLiveStandings(selection, panel) {
@@ -2648,14 +2657,15 @@ function renderLiveStandings(selection, panel) {
   }
   const sample = ratingMetric === 'bpm' ? 'minutes' : 'possessions';
   const date = liveCutoffs[ratingMetric] ? ' through ' + liveCutoffs[ratingMetric] : '';
-  status.textContent = `${label}${date} · ${scores.length}/${expected} teams rated · Five-player equivalent, weighted by ${sample}`;
+  status.textContent = `${label}${date} · ${scores.length} of ${expected} teams have ratings · Five-player equivalent, weighted by ${sample}`;
   const comparison = liveConferenceRank(selection.score, scores);
-  const selectionRank = comparison ? `Proj. ${comparison.rank}` : '—';
+  const selectionRank = comparison ? `Proj. ${comparison.rank} of ${comparison.field}` : '—';
   const selectedLabel = panel === 'nm' ? 'Your rotation' : 'Your lineup / rotation';
   const scoreLabel = Number.isFinite(selection.score) ? formatImpact(selection.score) :
-    selection.players ? `${selection.rated}/${selection.players} rated` : '—';
+    selection.players >= 5 ? `${selection.rated} of ${selection.players} players have ${label}` : '—';
   const displayedRows = [...scores];
-  const insertAt = comparison ? scores.findIndex(row => row.score <= selection.score) : -1;
+  const insertAt = comparison ? scores.findIndex(row =>
+    Number(row.score.toFixed(1)) <= Number(selection.score.toFixed(1))) : -1;
   displayedRows.splice(insertAt < 0 ? displayedRows.length : insertAt, 0, {
     team: `UC San Diego · ${selectedLabel}`, score: selection.score, lineup: true,
   });
@@ -2676,7 +2686,8 @@ function renderLiveStandings(selection, panel) {
 
 function renderLiveTier(panel, entries = []) {
   const metric = ratingMetric;
-  const selection = liveLineupScore(entries, metric);
+  const result = liveLineupScore(entries, metric);
+  const selection = result.players >= 5 ? result : { ...result, score: null };
   renderLiveStandings(selection, panel);
   const output = document.getElementById(panel + '-live-tier');
   output.replaceChildren();
@@ -2686,7 +2697,7 @@ function renderLiveTier(panel, entries = []) {
     return;
   }
   if (selection.score !== null) line(`Your selection ${formatImpact(selection.score)} ${metric.toUpperCase()} · Current season`);
-  else if (selection.players) line(`${selection.rated}/${selection.players} players rated · All selected players need ${metric.toUpperCase()}`);
+  else if (selection.players >= 5) line(`Ratings coverage: ${selection.rated} of ${selection.players} players have ${metric.toUpperCase()}`);
   else line(panel === 'nm' ? 'Assign rotation minutes to compare' : 'Select five starters or assign rotation minutes');
 
   for (const conference of LIVE_CONFERENCES) {
@@ -2702,8 +2713,8 @@ function renderLiveTier(panel, entries = []) {
       ['Top half', scores[Math.ceil(scores.length / 2) - 1]],
     ].filter(([, row]) => row).map(([label, row]) => `${label} ${formatImpact(row.score)}`);
     const comparison = liveConferenceRank(selection.score, scores);
-    const position = comparison ? `${comparison.tier} (Proj. ${comparison.rank}) · ` : '';
-    line(`${name} · ${position}${thresholds.join(' · ')} · ${scores.length}/${expected} teams rated`);
+    const position = comparison ? `${comparison.tier} (Proj. ${comparison.rank} of ${comparison.field}) · ` : '';
+    line(`${name} · ${position}${thresholds.join(' · ')} · ${scores.length} of ${expected} teams have ratings`);
   }
 }
 
@@ -2819,12 +2830,12 @@ function renderHistoricalTier(id, score, playerCount, minutes) {
   const conference = forecastConference === 'wcc' ? 'WCC' : 'BIG WEST';
   if (ratingMetric === 'epm') {
     const { scores } = selectedConferenceBenchmark();
-    const rank = liveConferenceRank(score, scores);
+    const rank = playerCount >= 5 ? liveConferenceRank(score, scores) : null;
     document.getElementById(id + '-cutoffs').textContent = '';
     tier.textContent = rank ? rank.tier.toUpperCase() : '—';
     tier.style.color = rank ? 'var(--gold)' : 'var(--muted)';
-    detail.textContent = rank ? `${conference} · Proj. ${rank.rank} by lineup EPM`
-      : playerCount < 5 && id === 'rating-tier' ? 'Select 5 players or assign rotation minutes'
+    detail.textContent = rank ? `${conference} · Proj. ${rank.rank} of ${rank.field} by lineup EPM`
+      : playerCount < 5 ? 'Assign minutes to at least 5 players'
       : 'Complete EPM coverage needed';
     return;
   }
@@ -2883,8 +2894,8 @@ function renderLineupScore(scoreId, breakdownId, bpm = null, entries = [], scale
     sum += weight * rapm;
   }
   const rapm = total && covered === total ? scale * sum / total : null;
-  const coverage = total && covered < total ? ` · ${covered}/${total} ${unit} rated` : '';
-  const epm = liveLineupScore(entries, 'epm', scale, true).score;
+  const coverage = total && covered < total ? ` · ${covered} of ${total} ${unit} with RAPM` : '';
+  const epm = liveLineupScore(entries, 'epm', scale).score;
   const score = { epm, bpm, rapm }[ratingMetric];
   const scoreEl = document.getElementById(scoreId);
   scoreEl.textContent = formatImpact(score);
