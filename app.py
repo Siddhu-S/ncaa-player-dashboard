@@ -2380,7 +2380,7 @@ def historical_comps_for_player(row, n_comp: int = 5, pool_key: str = "all"):
 
 def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, watchlist,
                       similarity_metric="mahalanobis", similarity_view="current",
-                      historical_pool="all"):
+                      historical_pool="all", *, ratings_usage=None):
     row  = df[df["id"] == player_id].iloc[0]
     if similarity_metric not in SIMILARITY_METRIC_LABELS:
         similarity_metric = "mahalanobis"
@@ -2460,6 +2460,14 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
             ("PF/40", row.get("pf_per_40", np.nan), league_avg.get("pf_per_40", 0), False),
         ]
         for label, value, avg_value, as_percent in efficiency_defs:
+            if label == "USG%" and ratings_usage is not None:
+                efficiency_statline.append(ui.div(
+                    {"class": "stat-cell"},
+                    ui.div(ratings_usage, class_="num"),
+                    ui.div(label, class_="lbl"),
+                    ui.div("Ratings", class_="delta"),
+                ))
+                continue
             num = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
             avg_num = pd.to_numeric(pd.Series([avg_value]), errors="coerce").iloc[0]
             if pd.isna(num):
@@ -5601,7 +5609,7 @@ def server(input, output, session):
     modal_req = reactive.Value(None)
     ratings_tab_server(
         input, session, watchlist=watchlist, roster=d1_df, team_key=normalize_team_lookup_key,
-        open_profile=lambda player_id: modal_req.set((player_id, object())),
+        open_profile=lambda player_id, usage: modal_req.set((player_id, object(), usage)),
     )
     # Flipped once the browser has handed back its stored watchlist, so the
     # empty starting set is never written over what was already saved.
@@ -5613,7 +5621,6 @@ def server(input, output, session):
     triton_tracker_visible_state = reactive.Value(False)
     radar_selected = reactive.Value([])
     radar_stat_selected = reactive.Value(DEFAULT_RADAR_STAT_KEYS)
-    modal_player = reactive.Value(None)
     modal_similarity_metric = reactive.Value("mahalanobis")
     modal_similarity_view = reactive.Value("current")
     modal_similarity_pool = reactive.Value("all")
@@ -6087,7 +6094,7 @@ def server(input, output, session):
     def _open_modal():
         req = modal_req.get()
         if not req: return
-        pid, _ = req
+        pid, _, *ratings_values = req
         wl = watchlist.get()
         if pid.startswith("d1"):
             df_, la_, sf_, div_ = d1_df, d1_league_avg, d1_similar_to, "D-I"
@@ -6100,8 +6107,16 @@ def server(input, output, session):
         pool_ = modal_similarity_pool.get()
         row = df_[df_["id"] == pid]
         if row.empty: return
-        modal_player.set(pid)
-        ui.modal_show(make_detail_modal(pid, df_, la_, sf_, div_, wl, metric_, view_, pool_))
+        ui.modal_show(make_detail_modal(
+            pid, df_, la_, sf_, div_, wl, metric_, view_, pool_,
+            ratings_usage=ratings_values[0] if ratings_values else None,
+        ))
+
+    def refresh_profile():
+        req = modal_req.get()
+        if req is not None:
+            pid, _, *ratings_values = req
+            modal_req.set((pid, object(), *ratings_values))
 
     @reactive.effect
     @reactive.event(input.modal_similarity_metric)
@@ -6112,10 +6127,7 @@ def server(input, output, session):
         if metric == modal_similarity_metric.get():
             return
         modal_similarity_metric.set(metric)
-        pid = modal_player.get()
-        if pid:
-            import random
-            modal_req.set((pid, random.random()))
+        refresh_profile()
 
     @reactive.effect
     @reactive.event(input.modal_similarity_view)
@@ -6126,10 +6138,7 @@ def server(input, output, session):
         if view == modal_similarity_view.get():
             return
         modal_similarity_view.set(view)
-        pid = modal_player.get()
-        if pid:
-            import random
-            modal_req.set((pid, random.random()))
+        refresh_profile()
 
     @reactive.effect
     @reactive.event(input.modal_similarity_pool)
@@ -6140,10 +6149,7 @@ def server(input, output, session):
         if pool == modal_similarity_pool.get():
             return
         modal_similarity_pool.set(pool)
-        pid = modal_player.get()
-        if pid:
-            import random
-            modal_req.set((pid, random.random()))
+        refresh_profile()
 
     @reactive.effect
     @reactive.event(input.open_similarity_compare)
@@ -7242,7 +7248,6 @@ def server(input, output, session):
         source_row = historical_row_by_id(row_id)
         if source_row is None:
             return
-        modal_player.set(None)
         modal_req.set(None)
         hist_selected.set(row_id)
         hist_modal_selected.set(row_id)
