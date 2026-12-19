@@ -1,0 +1,116 @@
+"""Run the fitted forecast against a verified daily Ratings cutoff."""
+
+import argparse
+import csv
+from datetime import date, timedelta
+import gzip
+import json
+from pathlib import Path
+
+from .export_player_projections import (
+    FEATURED_CONFERENCES, FEATURED_SNAPSHOT_NAME, SEASON, SNAPSHOT_PATH, WCC_SNAPSHOT_NAME, main as export,
+)
+
+
+def snapshot_cutoff(path):
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    return int(snapshot["season"]), date.fromisoformat(snapshot["updated_through"])
+
+
+def ratings_coverage(path):
+    with path.open(newline="", encoding="utf-8-sig") as source:
+        row = next(csv.DictReader(source))
+    cutoff = date.fromisoformat(row["efficiency_through_date"])
+    if (
+        date.fromisoformat(row["through_date"]) < cutoff
+        or cutoff != date.fromisoformat(row["bpm_through_date"])
+        or int(row["bpm_games_included"]) != int(row["expected_games"])
+    ):
+        raise ValueError("The daily ratings feed has incomplete box-score coverage")
+    return int(row["season"]), cutoff, int(row["expected_games"])
+
+
+def verify_archive(path, season, cutoff, expected_games):
+    with gzip.open(path, "rt", encoding="utf-8") as source:
+        rows = json.load(source)
+    cutoff_key = cutoff.strftime("%Y%m%d")
+    games = {}
+    for row in rows:
+        if row[52] != season:
+            raise ValueError("Torvik archive season differs from the published ratings")
+        day = str(row[0])
+        if day <= cutoff_key:
+            teams = tuple(sorted((row[47].strip(), row[5].strip())))
+            games.setdefault((day, teams), set()).add(row[47].strip())
+    complete = [day for (day, _), sides in games.items() if len(sides) == 2]
+    if not complete or max(complete) != cutoff_key or len(complete) != expected_games or len(games) != len(complete):
+        raise ValueError(
+            f"Torvik has {len(complete)} complete games through the requested cutoff. "
+            f"Ratings expects {expected_games} games through {cutoff}."
+        )
+
+
+def validate_pair(directory, season, cutoff):
+    snapshot = json.loads((directory / SNAPSHOT_PATH.name).read_text(encoding="utf-8"))
+    wcc = json.loads((directory / WCC_SNAPSHOT_NAME).read_text(encoding="utf-8"))
+    date_key = cutoff.isoformat()
+    ucsd = {str(pid) for pid in snapshot["names"].get("UC San Diego", {}).values()}
+    if (
+        snapshot["season"] != season
+        or wcc["season"] != season
+        or snapshot["updated_through"] != date_key
+        or wcc["through"] != date_key
+        or not snapshot["players"]
+        or not ucsd
+        or set(wcc["players"]) != ucsd
+    ):
+        raise ValueError("The player and UCSD WCC forecasts do not form a complete pair at the Ratings cutoff")
+    featured = json.loads((directory / FEATURED_SNAPSHOT_NAME).read_text(encoding="utf-8"))
+    scenarios = featured["players"]["okpara"]
+    stats = {stat["key"] for stat in snapshot["stats"]}
+    if (featured["season"] != season or set(scenarios) != set(FEATURED_CONFERENCES)
+            or any(set(values) != stats for values in scenarios.values())):
+        raise ValueError("Incomplete UCSD featured player forecast")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ratings", type=Path)
+    parser.add_argument("--current", type=Path, default=SNAPSHOT_PATH)
+    parser.add_argument("--target", action="store_true", help="Print the season and cutoff when a refresh is due")
+    parser.add_argument("--verify-workspace", action="store_true",
+                        help="Allow a test build at the current cutoff")
+    parser.add_argument("--workspace", type=Path)
+    parser.add_argument("--rosters", type=Path)
+    parser.add_argument("--teams", type=Path)
+    parser.add_argument("--games", type=Path)
+    parser.add_argument("--audit-dir", type=Path)
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args()
+
+    season, cutoff, expected = ratings_coverage(args.ratings)
+    if season != SEASON:
+        raise ValueError(f"The fitted projection exporter supports season {SEASON}, not {season}")
+    current = snapshot_cutoff(args.current)
+    if current > (season, cutoff) or (current == (season, cutoff) and not args.verify_workspace):
+        return
+    if args.target:
+        print(season, cutoff.isoformat())
+        return
+    options = ("workspace", "rosters", "teams", "games", "audit_dir", "output_dir")
+    if any(getattr(args, name) is None for name in options):
+        parser.error("A forecast refresh requires the workspace, source files, audit directory and output directory")
+    verify_archive(args.games, season, cutoff, expected)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    export([
+        "--workspace", str(args.workspace), "--rosters", str(args.rosters),
+        "--teams", str(args.teams), "--games", str(args.games),
+        "--date", (cutoff + timedelta(days=1)).isoformat(),
+        "--audit-dir", str(args.audit_dir),
+        "--output", str(args.output_dir / SNAPSHOT_PATH.name),
+    ])
+    validate_pair(args.output_dir, season, cutoff)
+
+
+if __name__ == "__main__":
+    main()
