@@ -18,6 +18,18 @@ LINEUP_NAMES = {
 }
 # Stable provider IDs identify players missing from the NCAA roster asset.
 MISSING_ROSTER_PLAYERS = {
+    # NCAA box tags and ESPN athletes for 401916309, 401923266 and 401929203.
+    ("627390", "CADE.TYSON"): ("espn:5107970", "Cade Tyson"),
+    ("627476", "JEVIN.MUNIZ"): ("espn:5108770", "Jevin Muniz"),
+    ("627321", "MAJOR.FREEMAN"): ("espn:5242924", "Major Freeman"),
+    # December appearances absent from team_rosters. Match player_box tags to ESPN
+    # athlete IDs by team, game, scoring and minutes (401911477, 401920822,
+    # 401918081, 401917581 and 401909540 respectively).
+    ("627577", "MAURICE.ODUM"): ("espn:5105457", "Maurice Odum"),
+    ("627230", "GEORGE.MARSHALL"): ("espn:5177360", "George Marshall"),
+    ("627473", "HONOR.HUFF"): ("espn:4897365", "Honor Huff"),
+    ("627364", "JOJO.MURPHY"): ("espn:5313139", "Jojo Murphy"),
+    ("627557", "JOSEPH.PINION"): ("espn:4699760", "Joe Pinion"),
     # https://cornellbigred.com/sports/mens-basketball/roster/2026-27
     ("627480", "TREY.WILLIAMS"): ("espn:5460041", "Trey Williams"),
     # https://gofrogs.com/sports/mens-basketball/roster/robbie-avila/19316
@@ -82,6 +94,18 @@ LATE_SUBSTITUTIONS = {
 }
 # Expected matchup and published score, followed by the school box-score result.
 SWAPPED_SCORES = {
+    # https://smumustangs.com/game-center/14737
+    "6631139": ("SMU", "Minnesota", (84, 85), (85, 84)),
+    # https://loyolaramblers.com/news/2026/12/18/mens-basketball-dawson-leads-ramblers-vs-fau-valentine-tallies-100th-career-win.aspx
+    "6639104": ("Loyola Chicago", "Fla. Atlantic", (50, 72), (72, 50)),
+    # https://davidsonwildcats.com/news/2026/12/18/mens-basketball-wildcats-win-eighth-straight-56-45-over-drake
+    "6639465": ("Davidson", "Drake", (45, 56), (56, 45)),
+    # https://goaztecs.com/news/2026/12/19/simmons-propels-mens-hoops-to-70-69-win-over-no-24-brigham-young
+    "6630272": ("San Diego St.", "BYU", (69, 70), (70, 69)),
+    # https://csurams.com/game-center/22227
+    "6639116": ("Fla. Atlantic", "Colorado St.", (96, 74), (74, 96)),
+    # https://goracers.com/news/2026/12/13/mens-basketball-magwoods-career-night-pushes-racers-to-vegas-win
+    "6654134": ("Santa Clara", "Murray St.", (83, 65), (65, 83)),
     "6613750": ("Coppin St.", "Bradley", (56, 54), (54, 56)),
     "6624357": ("App State", "Merrimack", (49, 63), (63, 49)),
     "6624363": ("UAB", "McNeese", (99, 78), (78, 99)),

@@ -13,6 +13,9 @@ from player_ratings import ROOT, feed_rows, game_logs, key, roster_jersey_ids, r
 from rapm_repairs import MISSING_ROSTER_PLAYERS
 
 SOURCE_NOTES = {
+    "401917564": ("NCAA contest 6641847 keeps Dudley on court across 2H 10:28. "
+                  "Osborne had already exited at 10:44. The second swap is redundant.",
+                  "https://nmstatesports.com/sports/mens-basketball/stats/2026-27/saint-mary-s/boxscore/19644"),
     "401929279": ("Temple and Penn log a contradictory Marsh/Griffiths out-in cycle across "
                   "Gerhart's free throws at 2H 7:26. Removing the cycle matches the box minutes. "
                   "Dez White's 2H 3:21 shot still has a disputed lineup.",
@@ -92,6 +95,11 @@ SUBSTITUTION_ACTORS = {
 }
 # Independent school boxes and play-by-play corroborate these replay times.
 VERIFIED_REPLAY_MINUTES = {
+    # Contest 6641847: the NCAA player box records 3.717, 30.867 and
+    # 10.483 minutes. Zougris scores at 2:12 and 0:50 after the repeated
+    # 2:26 substitutions, corroborating his presence through the finish.
+    "401917564": ("https://stats.ncaa.org/contests/6641847/box_score",
+                  {"Leopold Levillain": 3.717, "Vangelis Zougris": 30.867, "Salih Altuntas": 10.483}),
     # DePaul's play-by-play records Jacques's only stint from 12:02 to 8:55.
     "401909509": ("https://depaulbluedemons.com/sports/mens-basketball/stats/2026-27/maine/boxscore/6896",
                   {"Wilson Jacques": 187 / 60}),
@@ -326,6 +334,13 @@ def espn_game(summary, event=""):
         stint = [(p.period, p.clock, p.kind) for p in plays if (p.team, p.player) == ("61", "5174664")]
         if stint == [(1, 854, "in"), (1, 854, "out")]:
             players["61", "5174664"] = ("Markel Jennings", "12", False, 0, 0)
+    if event == "401917564":
+        swaps = [(p.clock, p.kind, p.player) for p in plays
+                 if p.period == 2 and p.team == "166" and p.kind in {"in", "out"}
+                 and p.player in {"5242603", "5313667"} and 628 <= p.clock <= 644]
+        if swaps == [(644, "out", "5242603"), (628, "out", "5242603"), (628, "in", "5313667")]:
+            plays = [p for p in plays if not (p.period == 2 and p.team == "166"
+                     and (p.clock, p.kind, p.player) in swaps[1:])]
     if event == "401911534":
         repair_utep_replay(plays)
     redundant = REDUNDANT_SUBSTITUTIONS.get(event, ())
@@ -580,7 +595,10 @@ def remove_zero_time_substitutions(plays, players):
     return [play for index, play in enumerate(plays) if index not in ignored]
 
 
-def replay(plays, players, final, *, team_baskets=()):
+TEXAS_CUTOFF = 10 * 60 + 25
+
+
+def replay(plays, players, final, *, team_baskets=(), minute_checkpoint=None):
     lineups = {team: {player for (club, player), row in players.items() if club == team and row[2]}
                for team in final}
     if any(len(lineup) != 5 for lineup in lineups.values()):
@@ -630,6 +648,12 @@ def replay(plays, players, final, *, team_baskets=()):
         previous = period
         for time, at_clock in groupby(half, key=lambda p: p.clock):
             block = list(at_clock)
+            if minute_checkpoint is not None:
+                checkpoint_period, checkpoint_clock, snapshot = minute_checkpoint
+                if period == checkpoint_period and time <= checkpoint_clock < clock:
+                    tick(clock - checkpoint_clock)
+                    snapshot.update(minutes)
+                    clock = checkpoint_clock
             tick(clock - time)
             clock = time
             if technical_clock != time:
@@ -748,8 +772,9 @@ def reconstruct(inputs, sources, match_file, destination, report_file, season=20
     )
     jersey_ids = roster_jersey_ids(roster)
     roster_by_id = {(row["team_id"], row["player_id"]): row for row in roster}
-    for (team, name), (player, _) in MISSING_ROSTER_PLAYERS.items():
-        ncaa_players.setdefault((team, key(name)), player)
+    for (team, name), (player, display) in MISSING_ROSTER_PLAYERS.items():
+        native = ncaa_players.setdefault((team, key(name)), player)
+        ncaa_players.setdefault((team, key(display)), native)
     box_games = defaultdict(dict)
     for row in game_logs(inputs, season, False) if use_torvik else ():
         box_games[row[0], row[47], row[5]][key(row[48])] = row
@@ -784,7 +809,29 @@ def reconstruct(inputs, sources, match_file, destination, report_file, season=20
                 ):
                     raise ValueError(f"independent team score mismatch for {team}")
 
-            observations, minutes, bad_seconds, actor_errors, tech = replay(plays, players, final)
+            # Texas Southern's log loses substitutions late in the second half.
+            # Farmer is already playing at 9:03. Remove the impossible swap
+            # only for score reconciliation, never use the uncertain lineups.
+            prefix = None
+            if event == "401929203":
+                swaps = [p for p in plays if (p.period, p.clock, p.team) == (2, 543, "2640")
+                         and p.kind in {"in", "out"}]
+                farmer = [(p.clock, p.kind) for p in plays if p.period == 2 and p.clock >= 543
+                          and p.team == "2640" and p.player == "4897689" and p.kind in {"in", "out"}]
+                if (farmer == [(1200, "in"), (983, "out"), (862, "in"), (543, "in")]
+                        and [(p.kind, p.player) for p in swaps] == [("out", "5312967"), ("in", "4897689")]):
+                    prefix = Counter()
+                    plays = [p for p in plays if p not in swaps]
+            checkpoint = (2, TEXAS_CUTOFF, prefix) if prefix is not None else None
+            observations, minutes, bad_seconds, actor_errors, tech = replay(
+                plays, players, final, minute_checkpoint=checkpoint)
+            if prefix is not None:
+                if not prefix or any((period, -clock) < (2, -TEXAS_CUTOFF) for period, clock, *_ in actor_errors):
+                    raise ValueError("Cannot validate Texas Southern opening lineups")
+                observations = [(p, owner, pts, lineup, disputed or (p.period, -p.clock) >= (2, -TEXAS_CUTOFF))
+                                for p, owner, pts, lineup, disputed in observations]
+                report["source_review"] = "Exclude from 2H 10:25 through the finish due to missing substitutions"
+                report["review_source_url"] = "https://txst.com/sports/mens-basketball/stats/2026-2027/texas-southern/boxscore/11404"
             if event in SOURCE_NOTES:
                 report["source_review"], report["review_source_url"] = SOURCE_NOTES[event]
             if event == "401920306":
@@ -827,13 +874,19 @@ def reconstruct(inputs, sources, match_file, destination, report_file, season=20
                     raise ValueError(f"Missing player box for {name}")
                 diff = None if box is None else round(actual - float(box[8]), 3)
                 corroborating_minutes = game_minutes.get((team_ids[club], target, source_points))
+                if prefix is not None:
+                    # The omitted interval can add at most 10:25 per player.
+                    elapsed = prefix[club, player]
+                    if not elapsed - 1 <= source_minutes <= elapsed + TEXAS_CUTOFF / 60 + 1:
+                        raise ValueError(f"Opening stint incompatible with box minutes for {name}")
+                    continue
                 discrepancies.append((round(actual - source_minutes, 3), diff, name, actual,
                                       corroborating_minutes))
             report["reconstructed"] = len(observations)
             report["technical_points"] = sum(tech.values())
             report["non_five_player_seconds"] = bad_seconds
             report["actor_conflicts"] = sum(actor_errors.values())
-            report["source_max_minute_error"] = max(abs(row[0]) for row in discrepancies)
+            report["source_max_minute_error"] = max((abs(row[0]) for row in discrepancies), default=None)
             report["torvik_max_minute_error"] = max((abs(row[1]) for row in discrepancies if row[1] is not None), default=None)
             school_url, school_minutes = VERIFIED_REPLAY_MINUTES.get(event, (None, {}))
             timing_disputes = []
@@ -851,8 +904,8 @@ def reconstruct(inputs, sources, match_file, destination, report_file, season=20
                 timing_disputes.append((source_diff, box_diff, name))
             if not timing_disputes:
                 if school_url:
-                    report["source_review"] = "Official school box corroborates disputed replay minutes"
-                    report["review_source_url"] = school_url
+                    report.setdefault("source_review", "Official school box corroborates disputed replay minutes")
+                    report.setdefault("review_source_url", school_url)
                 if ncaa_confirmed:
                     report["ncaa_minutes_source"] = ncaa_url
             report["minute_review"] = "; ".join(

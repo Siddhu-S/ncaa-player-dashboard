@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
-from urllib.request import urlopen
+import subprocess
 
 TORVIK = "https://barttorvik.com"
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -114,8 +114,14 @@ DERIVED_HEADERS = [
 
 
 def download(path):
-    with urlopen(TORVIK + path, timeout=45) as response:
-        return response.read().decode("utf-8-sig")
+    # Use the same HTTP client as the projection archive download. Fail
+    # closed on denied requests instead of parsing an error page as data.
+    result = subprocess.run(
+        ["curl", "--fail", "--silent", "--show-error", "--location", "--compressed",
+         "--retry", "2", "--max-time", "60", "--proto", "=https", TORVIK + path],
+        stdout=subprocess.PIPE, check=True,
+    )
+    return result.stdout.decode("utf-8-sig")
 
 
 def read_players(payload, season):

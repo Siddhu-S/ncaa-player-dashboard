@@ -28,7 +28,7 @@ from school_gamebooks import (candidate_urls, corroborated_team_baskets, espn_bo
 
 # Increment INPUT_RULES_VERSION when validation, source selection or curated
 # corrections change. The next successful run revalidates stored games.
-INPUT_RULES_VERSION = 21
+INPUT_RULES_VERSION = 22
 INPUT_MODEL_VERSION = (f"bpm-college-roster-v2+rapm-ridge-2000-decay-{RAPM_HALF_LIFE_DAYS}d-v2"
                        f"+inputs-v{INPUT_RULES_VERSION}")
 MODEL_VERSION = f"{INPUT_MODEL_VERSION}+epm-bpm-prior-v1+{EFFICIENCY_METHOD}"
@@ -57,6 +57,7 @@ BOX_FIELDS = dict(two_made="fgm", two_attempts="fga", threes="tpm", three_attemp
                   assists="ast", turnovers="tov", steals="stl", blocks="blk", fouls="pf")
 # Exact provider tags for players verified by team and jersey.
 NCAA_BOX_ALIASES = {
+    ("627342", "BUTTA.JOHNSON"): "12155589",  # Efrem Johnson, Virginia Tech #33
     ("627449", "KHALI.HORTON"): "11956116",
     ("627467", "DANIEL.JAMES"): "11485090",
     ("627563", "SAM.SIMMONS"): "12151923",
@@ -182,6 +183,11 @@ def catalog(inputs, scratch, season, cutoff, dates, previous):
         events[original] = events[replacement] = espn
     for row in schedule:
         played = ncaa_date(row["game_date"])
+        # The Las Vegas game tipped December 12 Pacific (04:59 UTC Dec 13).
+        if (row["contest_id"], played, row["home"], row["away"]) == (
+                "6654134", date(2026, 12, 13), "Santa Clara", "Murray St."):
+            played = date(2026, 12, 12)
+            events["6654134"] = "401917570"
         if played not in dates or not all(row[f"{side}_score"].isdigit() for side in ("home", "away")):
             continue
         home, away = (by_name.get(key(row[side])) for side in ("home", "away"))
@@ -190,7 +196,11 @@ def catalog(inputs, scratch, season, cutoff, dates, previous):
         ncaa = row["contest_id"]
         if ncaa in SUPERSEDED_CONTESTS and SUPERSEDED_CONTESTS[ncaa][0] in final_contests:
             continue
-        remember(played, home, away, expected_score(ncaa, row), "ncaa", ncaa,
+        score = expected_score(ncaa, row)
+        if ncaa == "6654134" and events.get(ncaa) == "401917570" and (home, away) == ("627585", "627451"):
+            # Preserve the home/away order of the previously stored ESPN row.
+            home, away, score = away, home, score[::-1]
+        remember(played, home, away, score, "ncaa", ncaa,
                  f"{NCAA}/{ncaa}/box_score", events.get(ncaa))
 
     for board in espn_scoreboards(sorted(dates | {d + timedelta(days=1) for d in dates}), scratch):
@@ -1138,6 +1148,11 @@ def listed_bpm_positions(roster_rows, teams):
 
 def fit_and_publish(season, cutoff, games, statuses, teams, stamp, *,
                     dry_run=False, listed_positions, native_ids=None):
+    # A prior run recorded the overnight NCAA listing separately. Preserve its
+    # audit history but count only the matched game once in the season model.
+    if season == 2027 and any(g["game_key"] == "espn:401917570" for g in games):
+        games = [g for g in games if g["game_key"] != "ncaa:6654134"]
+        statuses = [s for s in statuses if s["game_key"] != "ncaa:6654134"]
     dates = {g["game_key"]: g["game_date"] for g in games}
     expected = len(games)
     coverage = {m: dict(expected_games=expected, included_games=0, review_or_retry=0,
