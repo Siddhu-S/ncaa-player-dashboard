@@ -49,6 +49,8 @@ MIN_MATCH_RATE = 0.95         # Torvik players (5+ games) found in Ratings
 MAX_GP_OUTLIERS = 0.02        # matched players whose games played differ by more than allowed
 MAX_PPG_OUTLIERS = 0.03       # matched players with equal games but points per game off
 PPG_TOLERANCE = 0.15          # points per game; Ratings rounds to 0.1
+MAX_TOTAL_DIFFERENCE = 2      # rebounds or assists over the season, between providers
+MAX_BOX_OUTLIERS = 0.02       # same-game players whose rebounds or assists differ by more
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
@@ -177,23 +179,30 @@ def check_against_ratings(checks, new, ratings, season):
     )
 
     aligned = gap_days <= 1
+    # Torvik's games played and shooting totals count only games against
+    # Division I opponents, like Ratings. Its per-game averages count every
+    # game, like ESPN. A team whose averages times games equal its Division I
+    # totals for every player has played only Division I opponents, so for
+    # those teams Torvik's rebound and assist averages can be compared with
+    # Ratings directly.
+    all_d1_teams = {}
+    for row in new:
+        gp = number(row["GP"])
+        if math.isnan(gp) or gp <= 0:
+            continue
+        points = number(row["FTM"]) + 2 * number(row["2PM"]) + 3 * number(row["3PM"])
+        fits = abs(number(row.get("pts_per_game")) * gp - points) <= 0.05
+        all_d1_teams[row["team"]] = all_d1_teams.get(row["team"], True) and fits
+
     eligible = matched = gp_outliers = ppg_compared = ppg_outliers = 0
-    average_compared = average_off = 0
-    gp_examples, ppg_examples, average_examples = [], [], []
+    box_compared = box_outliers = 0
+    gp_examples, ppg_examples, box_examples = [], [], []
     for row in new:
         gp = number(row["GP"])
         if math.isnan(gp) or gp < 5:
             continue
         eligible += 1
-        # Torvik's own per-game average against its own made-shot totals.
         points = number(row["FTM"]) + 2 * number(row["2PM"]) + 3 * number(row["3PM"])
-        listed = number(row.get("pts_per_game"))
-        if not (math.isnan(points) or math.isnan(listed)):
-            average_compared += 1
-            if abs(points / gp - listed) > PPG_TOLERANCE:
-                average_off += 1
-                if len(average_examples) < 3:
-                    average_examples.append(f"{row['player_name']} ({row['team']}) lists {listed:.1f}, totals give {points / gp:.1f}")
         candidates = reference.get((name_key(row["player_name"]), team(row["team"])), [])
         if len(candidates) != 1:
             continue
@@ -206,14 +215,29 @@ def check_against_ratings(checks, new, ratings, season):
             gp_outliers += 1
             if len(gp_examples) < 3:
                 gp_examples.append(f"{row['player_name']} ({row['team']}) {gp:.0f} vs {other_gp:.0f}")
-        # Only the same games can be compared, so this needs matching data dates.
+        if not aligned or gp != other_gp:
+            continue
+        # Only the same games can be compared, so these need matching data dates.
         other_ppg = number(other.get("ppg"))
-        if aligned and gp == other_gp and not (math.isnan(points) or math.isnan(other_ppg)):
+        if not (math.isnan(points) or math.isnan(other_ppg)):
             ppg_compared += 1
             if abs(points / gp - other_ppg) > PPG_TOLERANCE:
                 ppg_outliers += 1
                 if len(ppg_examples) < 3:
                     ppg_examples.append(f"{row['player_name']} ({row['team']}) {points / gp:.1f} vs {other_ppg:.1f}")
+        if all_d1_teams.get(row["team"]):
+            box_compared += 1
+            # Allow a provider crediting difference of up to two in the season total.
+            off = [
+                label for column, key, label in (
+                    ("treb_per_game", "rpg", "rebounds"), ("ast_per_game", "apg", "assists"),
+                )
+                if abs(number(row.get(column)) - number(other.get(key))) * gp > MAX_TOTAL_DIFFERENCE + 0.5
+            ]
+            if off:
+                box_outliers += 1
+                if len(box_examples) < 3:
+                    box_examples.append(f"{row['player_name']} ({row['team']}) {' and '.join(off)}")
 
     rate = matched / eligible if eligible else 0
     checks.add("Players found in Ratings", rate >= MIN_MATCH_RATE, f"{matched:,} of {eligible:,} players with 5+ games ({rate:.1%})")
@@ -231,15 +255,24 @@ def check_against_ratings(checks, new, ratings, season):
             f"{ppg_outliers} of {ppg_compared:,} same-game players off by more than {PPG_TOLERANCE}"
             + (f": {', '.join(ppg_examples)}" if ppg_examples else ""),
         )
+        share = box_outliers / box_compared if box_compared else 1
+        checks.add(
+            "Rebounds and assists agree",
+            share <= MAX_BOX_OUTLIERS,
+            f"{box_outliers} of {box_compared:,} same-game players on teams with only Division I opponents "
+            f"off by more than {MAX_TOTAL_DIFFERENCE} for the season"
+            + (f": {', '.join(box_examples)}" if box_examples else ""),
+        )
     else:
-        checks.skip("Points agree (from made shots)", "Data dates differ by more than a day, so the games are not the same")
+        reason = "Data dates differ by more than a day, so the games are not the same"
+        checks.skip("Points agree (from made shots)", reason)
+        checks.skip("Rebounds and assists agree", reason)
+    non_d1 = sum(1 for only_d1 in all_d1_teams.values() if not only_d1)
     checks.add(
-        "Torvik PPG matches its own totals",
-        average_off == 0,
-        f"{average_off:,} of {average_compared:,} players' listed PPG differs from (FTM + 2×2PM + 3×3PM) ÷ GP"
-        + (f": {', '.join(average_examples)}" if average_examples else "")
-        + ". The site shows Ratings averages instead (pages/division_i/ratings_box.py).",
-        warn_only=True,
+        "Teams with non-Division I games",
+        True,
+        f"{non_d1} of {len(all_d1_teams)} teams. The dashboard counts Division I opponents only, "
+        "so their players' games and averages differ from ESPN, which counts every game.",
     )
 
 

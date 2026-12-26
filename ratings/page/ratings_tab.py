@@ -257,7 +257,8 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
         meta = current.iloc[0]
         season = int(meta["season"])
         note = " · Saved snapshot · Reopen Ratings to retry live data" if current.attrs.get("bundled") else ""
-        return ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}{note}")
+        return ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}{note}"
+                    " · Division I opponents only (ESPN also counts games against non-D-I schools)")
 
     @reactive.calc
     def stats_board():
