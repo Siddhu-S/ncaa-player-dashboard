@@ -2,7 +2,7 @@ name: Daily Division I preview snapshot
 
 on:
   schedule:
-    - cron: '30 6 * * *'
+    - cron: '30 6,15 * * *'
       timezone: America/Los_Angeles
   workflow_dispatch:
 
@@ -15,10 +15,13 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -36,3 +39,35 @@ jobs:
           name: division-i-2027-preview
           path: data/current/division-i-2027.csv
           if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          name: division-i-2027-preview
+          path: ${{ runner.temp }}/candidate
+      - name: Publish D1 and Game Plan together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install pandas numpy
+          python scripts/publish_division_i.py "$RUNNER_TEMP/candidate/division-i-2027.csv"
+          git add data/current/division-i-2027.csv www/matchup/matchup_data.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Refresh Division I players and Game Plan"
+          git push origin HEAD:main
+          gh workflow run rebuild-pages.yml --ref main

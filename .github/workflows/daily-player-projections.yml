@@ -1,6 +1,10 @@
 name: Refresh player projections after Ratings
 
 on:
+  # Retry after upstream feeds catch up, even when Ratings has not run again.
+  schedule:
+    - cron: '17 16 * * *'
+      timezone: America/Los_Angeles
   workflow_run:
     workflows: ["Daily BPM and RAPM"]
     branches: [main]
@@ -23,7 +27,7 @@ jobs:
   forecast:
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
        (github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.conclusion == 'success' &&
         (github.event.workflow_run.event == 'schedule' ||
@@ -68,9 +72,9 @@ jobs:
           WORKSPACE_SHA256: ${{ vars.PROJECTION_WORKSPACE_SHA256 }}
         run: |
           if [[ -z "$WORKSPACE_URL" || -z "$WORKSPACE_SHA256" ]]; then
-            echo "::warning::The private forecasting workspace bundle is not configured."
+            echo "::error::The private forecasting workspace bundle is not configured."
             echo "Forecast skipped. The private workspace bundle is not configured." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           fi
           if [[ ! "$WORKSPACE_SHA256" =~ ^[A-Fa-f0-9]{64}$ ]]; then
             echo "::error::PROJECTION_WORKSPACE_SHA256 must be a SHA-256 digest."

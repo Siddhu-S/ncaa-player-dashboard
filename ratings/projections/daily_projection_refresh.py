@@ -5,6 +5,7 @@ import csv
 from datetime import date, timedelta
 import gzip
 import json
+import sys
 from pathlib import Path
 
 from .export_player_projections import (
@@ -21,13 +22,18 @@ def ratings_coverage(path):
     with path.open(newline="", encoding="utf-8-sig") as source:
         row = next(csv.DictReader(source))
     cutoff = date.fromisoformat(row["efficiency_through_date"])
-    if (
-        date.fromisoformat(row["through_date"]) < cutoff
-        or cutoff != date.fromisoformat(row["bpm_through_date"])
-        or int(row["bpm_games_included"]) != int(row["expected_games"])
-    ):
-        raise ValueError("The daily ratings feed has incomplete box-score coverage")
-    return int(row["season"]), cutoff, int(row["expected_games"])
+    expected = int(row["expected_games"])
+    included = int(row["bpm_games_included"])
+    if (date.fromisoformat(row["through_date"]) < cutoff
+            or cutoff != date.fromisoformat(row["bpm_through_date"])
+            or not 0 < included <= expected):
+        raise ValueError("Invalid Ratings cutoff or game totals")
+    # The forecast reads Torvik game rows, never BPM box scores. Require
+    # the full scheduled count in verify_archive even when BPM is incomplete.
+    if included < expected:
+        print(f"Ratings missing {expected - included} boxes. Requiring all {expected} "
+              "games in the forecast archive.", file=sys.stderr)
+    return int(row["season"]), cutoff, expected
 
 
 def verify_archive(path, season, cutoff, expected_games):

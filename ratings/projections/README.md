@@ -51,7 +51,9 @@ these scenarios when both snapshots have the same cutoff.
 ## Daily refresh
 
 `Refresh player projections after Ratings` follows successful production runs
-of the daily Ratings workflow. It uses the published Ratings efficiency cutoff
+of the daily Ratings workflow and retries daily at 4:17 PM Pacific.
+Missing BPM boxes do not prevent a forecast when the independent Torvik
+archive has both sides of every expected game. It uses the published Ratings efficiency cutoff
 and game count, the same NCAA roster feed, and the fitted model's Torvik
 advanced box scores. Before starting the model, it checks that the archive has
 both teams for every game through the cutoff and matches the published count.
@@ -64,7 +66,7 @@ workspace files in their normal relative paths, including its
 Set the repository secret `PROJECTION_WORKSPACE_URL`, the repository variable
 `PROJECTION_WORKSPACE_SHA256`, and, for a host that uses bearer authentication,
 the secret `PROJECTION_WORKSPACE_TOKEN`. The download and model run use
-read-only GitHub permissions. The publication job receives only the two
+read-only GitHub permissions. The publication job receives only the three
 validated dashboard snapshots.
 
 The production bundle is in the private Supabase Storage bucket
