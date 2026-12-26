@@ -12,7 +12,7 @@ on:
       - "docs/**"
   workflow_dispatch:
   workflow_run:
-    workflows: ["Update UCSD lineup model data"]
+    workflows: ["Update UCSD lineup model data", "Daily BPM and RAPM"]
     branches: [main]
     types: [completed]
 
@@ -53,7 +53,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/build_dashboard_source_dates.py
+      - name: Include the latest published Ratings as an offline fallback
+        run: |
+          git fetch --no-tags --depth=1 origin refs/heads/ratings-data
+          git show FETCH_HEAD:player-ratings.csv > ratings/page/player-ratings.csv
+          test -s ratings/page/player-ratings.csv
       - run: shinylive export . docs
+      - name: Verify the Ratings fallback is in the exported app
+        run: |
+          python - <<'PYTHON'
+          import json
+          from pathlib import Path
+          files = json.loads(Path("docs/app.json").read_text())
+          assert any(f["name"] == "ratings/page/player-ratings.csv" and f["content"] for f in files)
+          PYTHON
       - run: python scripts/inject_shinylive_cache_bust.py docs/index.html "$DASHBOARD_SOURCE_SHA"
       # Gates the exported site behind a password prompt. Add a repository
       # secret named SITE_PASSWORD to enable it; without one, the site

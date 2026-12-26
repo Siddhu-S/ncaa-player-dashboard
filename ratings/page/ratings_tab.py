@@ -170,13 +170,30 @@ def read_ratings(raw):
     return frame
 
 
+BUNDLED_RATINGS = Path(__file__).with_name("player-ratings.csv")
+
+
+async def load_ratings():
+    # Pyodide fetch errors can surface as JS exceptions, including CORS failures.
+    try:
+        raw = await asyncio.wait_for(fetch_csv(), timeout=10)
+        return read_ratings(raw)
+    except Exception as error:
+        if not BUNDLED_RATINGS.is_file():
+            raise
+        print(f"Live Ratings unavailable ({error}). Using the bundled snapshot.")
+        frame = read_ratings(BUNDLED_RATINGS.read_bytes())
+        frame.attrs["bundled"] = True
+        return frame
+
+
 def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_profile):
     snapshot = reactive.Value(None)
     sort = reactive.Value(("epm", False))
 
     @reactive.extended_task
     async def download_ratings():
-        return read_ratings(await asyncio.wait_for(fetch_csv(), timeout=20))
+        return await load_ratings()
 
     @reactive.effect
     def preload_ratings():
@@ -198,7 +215,11 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
     @reactive.effect
     @reactive.event(input.active_tab)
     def retry_ratings():
-        if input.active_tab() == "ratings" and download_ratings.status() == "error":
+        current = snapshot.get()
+        if input.active_tab() == "ratings" and (
+            download_ratings.status() == "error" or
+            (current is not None and current.attrs.get("bundled") and download_ratings.status() != "running")
+        ):
             download_ratings()
 
     @reactive.effect
@@ -244,7 +265,8 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
                     if download_ratings.status() == "error" else "Loading the daily ratings…")
         meta = current.iloc[0]
         season = int(meta["season"])
-        return ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}")
+        note = " · Saved snapshot · Reopen Ratings to retry live data" if current.attrs.get("bundled") else ""
+        return ui.p(f"{season - 1}–{str(season)[-2:]} season · Games through {meta['through_date']}{note}")
 
     @reactive.calc
     def stats_board():
