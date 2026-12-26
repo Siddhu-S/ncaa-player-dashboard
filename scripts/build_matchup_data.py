@@ -148,8 +148,24 @@ def build(snapshot: Path = SNAPSHOT) -> dict:
     }
 
 
+def keep_build_time_if_unchanged(data, path):
+    """Keep the published build time when nothing but the time would change,
+    so "Game plan dataset last built" only moves when the data does."""
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    old_time = previous.get("meta", {}).get("generatedAt")
+    previous.get("meta", {}).pop("generatedAt", None)
+    current = json.loads(json.dumps(data, allow_nan=False))
+    current["meta"].pop("generatedAt", None)
+    if old_time and previous == current:
+        data["meta"]["generatedAt"] = old_time
+
+
 def main():
     data = build()
+    keep_build_time_if_unchanged(data, OUT_PATH)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     print(f"Wrote {OUT_PATH.relative_to(HERE)}: {data['meta']['players']} players, "

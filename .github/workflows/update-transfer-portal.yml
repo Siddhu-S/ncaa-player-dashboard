@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   update-transfer-portal:
-    runs-on: ubuntu-latest
+    # Torvik refuses GitHub-hosted runners; see DATA_PIPELINE.md.
+    runs-on: ${{ vars.TORVIK_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
