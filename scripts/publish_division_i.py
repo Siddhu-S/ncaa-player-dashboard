@@ -21,10 +21,31 @@ def read_snapshot(path):
     return datetime.fromisoformat(stamps.pop()), indexed
 
 
+def same_stats(old, new):
+    # The supplier alternates compact and four-decimal numeric formatting.
+    if old.keys() != new.keys():
+        return False
+    for pid, row in old.items():
+        other = new[pid]
+        if row.keys() != other.keys():
+            return False
+        for key, value in row.items():
+            if value == other[key]:
+                continue
+            if key in {"year", "pid", "player_name", "team"}:
+                return False
+            try:
+                if not abs(float(value) - float(other[key])) <= 0.000050001:
+                    return False
+            except (TypeError, ValueError):
+                return False
+    return True
+
+
 def refresh(candidate, current=SNAPSHOT, matchup=OUT_PATH):
     old_time, old = read_snapshot(current)
     new_time, new = read_snapshot(candidate)
-    if new_time <= old_time or old == new:
+    if new_time <= old_time or same_stats(old, new):
         print("No newer D1 statistics to publish")
         return
     if (next(iter(old.values())).keys() != next(iter(new.values())).keys()
