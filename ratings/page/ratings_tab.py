@@ -264,17 +264,14 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
         if len(matches) != 1:
             return
         player = matches.iloc[0]
+        detail = ratings_detail(frame, player)
         if player["profile_id"]:
-            open_profile(player["profile_id"])
+            open_profile(player["profile_id"], detail)
             return
-        columns = {**dict(RATING_COLUMNS), "games": "Team Games", **GAME_AVERAGE_COLUMNS}
-        formats = {**dict.fromkeys(dict(RATING_COLUMNS), "+.2f"), "games": ".0f",
-                   **dict.fromkeys(GAME_AVERAGE_COLUMNS, ".1f")}
-        stats = [ui.tags.tr(ui.tags.th(label, scope="row"), ui.tags.td(format(value, formats[key])))
-                 for key, label in columns.items() if pd.notna(value := player.get(key))]
         ui.modal_show(ui.modal(
-            ui.div(ui.p(str(player["team"])), ui.tags.table(ui.tags.tbody(*stats), class_="table mb-0"),
-                   class_="p-3"),
+            ui.div(ui.p(str(player["team"])), ui.p(detail["source"]),
+                   ui.div(*detail["season"], class_="statline"),
+                   ui.div(*detail["efficiency"], class_="statline"), class_="p-3"),
             title=ui.TagList(
                 str(player["player_name"]),
                 ui.tags.button(type="button", class_="btn-close ms-3",
@@ -547,6 +544,55 @@ def watchlist_cell(player_id, player, team, saved):
     )
 
 
+def skill_display(record, key, stat):
+    value = format_projection(getattr(record, key), stat)
+    projection = format_projection(getattr(record, f"proj_{key}"), stat)
+    estimate = "" if projection else format_projection(getattr(record, f"est_{key}"), stat)
+    return value, projection or estimate, bool(estimate)
+
+
+def ratings_detail(frame, player):
+    """Use the selected unfiltered board record, including its projections and ranks."""
+    projections = projections_for_season(int(player["season"]))
+    specs = skill_specs(frame, projections)
+    live = daily_efficiency(frame)
+
+    def number(key, fmt):
+        value = player.get(key)
+        return format(value, fmt) if pd.notna(value) else "—"
+
+    def cell(label, value, note=""):
+        return ui.div(ui.div(value or "—", class_="num"), ui.div(label, class_="lbl"),
+                      ui.div(note, class_="delta") if note else None, class_="stat-cell")
+
+    season = []
+    for key, label in RATING_COLUMNS:
+        rank = player.get(f"pct_{key}")
+        season.append(cell(label, number(key, "+.2f"), f"{rank:.0f}% rank" if pd.notna(rank) else ""))
+    season.extend(cell(label, number(key, ".1f")) for key, label in GAME_AVERAGE_COLUMNS.items())
+    season.extend([cell("Team Games", number("games", ",.0f")),
+                   cell("BPM Min", number("bpm_minutes", ",.1f")),
+                   cell("RAPM Poss", number("rapm_possessions", ",.0f"))])
+    efficiency = []
+    for key, stat in zip(skill_columns(frame), specs, strict=True):
+        label = "TO%" if live and stat["key"] == "personal_tov" else STAT_HEADERS[stat["key"]][0]
+        actual, forecast, estimated = skill_display(player, key, stat)
+        note = ("Est. " if estimated else "Proj. ") + forecast if forecast else ""
+        efficiency.append(cell(label, actual, note))
+
+    bars = [(label, player[key], frame[key].mean(), maximum, lambda v: f"{v:.1f}")
+            for (key, label), maximum in zip(GAME_AVERAGE_COLUMNS.items(), (30, 14, 12), strict=True)
+            if pd.notna(player.get(key))]
+    games = player.get("bpm_games")
+    minutes = player.get("bpm_minutes")
+    mpg = f"{minutes / games:.1f}" if pd.notna(games) and games > 0 and pd.notna(minutes) else "—"
+    source = f"Ratings through {player['through_date']}"
+    if projections:
+        source += f" · Projections through {projections['updated_through']}"
+    return dict(season=season, efficiency=efficiency, bars=bars, source=source,
+                games=number("bpm_games", ".0f"), mpg=mpg, bpm=number("bpm", "+.2f"))
+
+
 def render_ratings_board(rows, sort_column, ascending, watchlist):
     projections = projections_for_season(int(rows.iloc[0]["season"]))
     stats = skill_specs(rows, projections)
@@ -614,11 +660,9 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
                 formatted = f"{value:.1f}" if pd.notna(value) else "—"
                 parts.append(f'<td class="ratings-games-column">{formatted}</td>')
         for key, stat in zip(keys, stats, strict=True):
-            value = format_projection(getattr(record, key), stat)
-            projection = format_projection(getattr(record, f"proj_{key}"), stat)
-            estimate = "" if projection else format_projection(getattr(record, f"est_{key}"), stat)
+            value, forecast, estimated = skill_display(record, key, stat)
             parts.append(stat_cell(value, getattr(record, f"pct_{key}"),
-                                   projection=projection or estimate, estimated=bool(estimate)))
+                                   projection=forecast, estimated=estimated))
         parts.append("</tr>")
     parts.append("</tbody></table>")
     for column, _ in rating_columns:

@@ -2380,7 +2380,7 @@ def historical_comps_for_player(row, n_comp: int = 5, pool_key: str = "all"):
 
 def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, watchlist,
                       similarity_metric="mahalanobis", similarity_view="current",
-                      historical_pool="all"):
+                      historical_pool="all", ratings=None):
     row  = df[df["id"] == player_id].iloc[0]
     if similarity_metric not in SIMILARITY_METRIC_LABELS:
         similarity_metric = "mahalanobis"
@@ -2480,6 +2480,22 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         ("3P%", row["tp"],  league_avg["tp"],  0.55, lambda v: f"{v*100:.1f}%"),
         ("TS%", row["ts"],  league_avg["ts"],  0.75, lambda v: f"{v*100:.1f}%"),
     ]
+    torvik_extras = None
+    if ratings is not None:
+        torvik_extras = ui.tags.details(
+            ui.tags.summary("Additional Torvik stats", class_="col-title"),
+            ui.div(*[stat_box(label, f"{row[key]:.{digits}f}", league_avg[key])
+                     for label, key, digits in (("TOV", "tov", 1), ("FOUL", "pf", 1),
+                                                ("STL", "spg", 2), ("BLK", "bpg", 2))
+                     if pd.notna(row.get(key))],
+                   stat_box("FG%", f"{row['fg']*100:.1f}", league_avg["fg"] * 100),
+                   *[stat_box(label, f"{row[key]*100:.1f}", league_avg.get(key, 0) * 100)
+                     for label, key in (("eFG%", "efg"), ("TS%", "ts")) if pd.notna(row.get(key))],
+                   class_="statline"),
+        )
+        season_statline = ratings["season"]
+        efficiency_statline = ratings["efficiency"]
+        bar_defs = ratings["bars"]
     bars = [bar_row(l, pv, av, mx, fmt) for l, pv, av, mx, fmt in bar_defs]
     archetype_scores = []
     for score_col, arch in ARCHETYPE_LABELS.items():
@@ -2716,10 +2732,10 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                       bio_item("Class",    row["cls"]),
                       bio_item("Eligibility Used", str(int(row["eligibility"])), mono=True),
                       bio_item("Height",   height_str(int(row["heightIn"])), mono=True),
-                      bio_item("Games",    str(int(row["gp"])), mono=True),
-                      bio_item("Min/G",    f"{row['mpg']:.1f}", mono=True),
-                      bio_item("BPM",      f"{bpm_value:.1f}" if pd.notna(bpm_value) else "N/A", mono=True),
-                      bio_item("PORPAG",   f"{porpag_value:.2f}" if pd.notna(porpag_value) else "N/A", mono=True)),
+                      bio_item("Player Games" if ratings else "Games", ratings["games"] if ratings else str(int(row["gp"])), mono=True),
+                      bio_item("Min/G", ratings["mpg"] if ratings else f"{row['mpg']:.1f}", mono=True),
+                      bio_item("BPM", ratings["bpm"] if ratings else f"{bpm_value:.1f}" if pd.notna(bpm_value) else "N/A", mono=True),
+                      bio_item("Torvik PORPAG" if ratings else "PORPAG",   f"{porpag_value:.2f}" if pd.notna(porpag_value) else "N/A", mono=True)),
                ui.div(
                    ui.div("Archetype", class_="col-title"),
                    ui.div(
@@ -2745,7 +2761,7 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         ui.div({"class": "detail-col"},
                ui.div(
                    {"class": "statline-header"},
-                   ui.div("Season Statline ", ui.span(
+                   ui.div("Ratings " if ratings else "Season Statline ", ui.span(
                        D1_SEASON_LABEL if division_label == "D-I" else "2025–26", class_="sub"
                    ), class_="col-title"),
                    ui.div(
@@ -2775,18 +2791,20 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                        ) if efficiency_statline else ui.div(),
                    ) if efficiency_statline else ui.div(),
                ),
+               ui.div(ratings["source"], class_="bar-note") if ratings else None,
                ui.div({"class": "statline", "id": season_panel_id, "style": "display:grid;"}, *season_statline),
                ui.div({"class": "statline", "id": eff_panel_id, "style": "display:none;"}, *efficiency_statline),
                ui.div("vs. League Average ",
-                      ui.span(f"unweighted mean, all {division_label} players", class_="sub"),
+                      ui.span("Ratings players with available stats" if ratings else f"unweighted mean, all {division_label} players", class_="sub"),
                       class_="col-title"),
                *bars,
                ui.div(ui.tags.b("Bar", style="color:var(--ink-2)"),
                       " = player value.  ",
                       ui.tags.b("Tick", style="color:var(--ink-2)"),
                       " = league mean.", class_="bar-note"),
+               torvik_extras,
                ui.div(
-                   ui.div("Shot Profile", ui.span("rate · fg% · assisted%", class_="sub"), class_="col-title"),
+                   ui.div("Torvik Shot Profile" if ratings else "Shot Profile", ui.span("rate · fg% · assisted%", class_="sub"), class_="col-title"),
                    ui.div(
                        {"class": "shot-profile-shell"},
                        ui.div({"class": "shot-profile-pie"}, make_shot_profile_pie_html(row, player_id)),
@@ -5601,7 +5619,7 @@ def server(input, output, session):
     modal_req = reactive.Value(None)
     ratings_tab_server(
         input, session, watchlist=watchlist, roster=d1_df, team_key=normalize_team_lookup_key,
-        open_profile=lambda player_id: modal_req.set((player_id, object())),
+        open_profile=lambda player_id, detail: modal_req.set((player_id, object(), detail)),
     )
     # Flipped once the browser has handed back its stored watchlist, so the
     # empty starting set is never written over what was already saved.
@@ -6087,7 +6105,7 @@ def server(input, output, session):
     def _open_modal():
         req = modal_req.get()
         if not req: return
-        pid, _ = req
+        pid, _, *context = req
         wl = watchlist.get()
         if pid.startswith("d1"):
             df_, la_, sf_, div_ = d1_df, d1_league_avg, d1_similar_to, "D-I"
@@ -6101,7 +6119,14 @@ def server(input, output, session):
         row = df_[df_["id"] == pid]
         if row.empty: return
         modal_player.set(pid)
-        ui.modal_show(make_detail_modal(pid, df_, la_, sf_, div_, wl, metric_, view_, pool_))
+        ui.modal_show(make_detail_modal(pid, df_, la_, sf_, div_, wl, metric_, view_, pool_,
+                                        ratings=context[0] if context else None))
+
+    def reopen_detail(pid):
+        # Keep the clicked Ratings snapshot across similarity controls and Compare Back.
+        req = modal_req.get()
+        context = req[2:] if req and req[0] == pid else ()
+        modal_req.set((pid, object(), *context))
 
     @reactive.effect
     @reactive.event(input.modal_similarity_metric)
@@ -6114,8 +6139,7 @@ def server(input, output, session):
         modal_similarity_metric.set(metric)
         pid = modal_player.get()
         if pid:
-            import random
-            modal_req.set((pid, random.random()))
+            reopen_detail(pid)
 
     @reactive.effect
     @reactive.event(input.modal_similarity_view)
@@ -6128,8 +6152,7 @@ def server(input, output, session):
         modal_similarity_view.set(view)
         pid = modal_player.get()
         if pid:
-            import random
-            modal_req.set((pid, random.random()))
+            reopen_detail(pid)
 
     @reactive.effect
     @reactive.event(input.modal_similarity_pool)
@@ -6142,8 +6165,7 @@ def server(input, output, session):
         modal_similarity_pool.set(pool)
         pid = modal_player.get()
         if pid:
-            import random
-            modal_req.set((pid, random.random()))
+            reopen_detail(pid)
 
     @reactive.effect
     @reactive.event(input.open_similarity_compare)
@@ -6242,8 +6264,7 @@ def server(input, output, session):
         pid = str(input.modal_compare_back() or "").strip()
         if not pid:
             return
-        import random
-        modal_req.set((pid, random.random()))
+        reopen_detail(pid)
 
     @reactive.effect
     @reactive.event(input.modal_compare_open_target)
