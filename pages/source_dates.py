@@ -15,15 +15,29 @@ def read_json(relative):
         return {}
 
 
-def source_date(label, value):
+# Sources the nightly refresh updates. Older than this means a refresh failed.
+# The site is exported with Shinylive, so "now" is the visitor's clock when the
+# page loads, not the build time.
+DAILY_STALE_AFTER = pd.Timedelta(hours=36)
+
+
+def source_date(label, value, stale_after=None):
     timestamp = pd.to_datetime(value, utc=True, errors="coerce")
     if pd.isna(timestamp):
         return ui.span(f"{label} · Update date unavailable")
     local = timestamp.tz_convert("America/Los_Angeles")
-    return ui.span(
-        f"{label} ",
-        ui.tags.time(local.strftime("%b %d, %Y, %I:%M %p PT"), datetime=timestamp.isoformat()),
-    )
+    stamp = ui.tags.time(local.strftime("%b %d, %Y, %I:%M %p PT"), datetime=timestamp.isoformat())
+    if stale_after is not None:
+        age = pd.Timestamp.now(tz="UTC") - timestamp
+        if age > stale_after:
+            days = age.total_seconds() / 86400
+            return ui.span(
+                {"class": "source-date-stale", "role": "status"},
+                f"⚠ {label} ", stamp,
+                f" · {days:.0f} days old. The nightly data refresh has not published since then, "
+                "so this tab may not match Ratings.",
+            )
+    return ui.span(f"{label} ", stamp)
 
 
 def dashboard_source_dates(division_i, division_ii_file, historical_season):
@@ -37,7 +51,7 @@ def dashboard_source_dates(division_i, division_ii_file, historical_season):
     historical = max((dates[path] for path in historical_files if path in dates), default=None)
     lineup = read_json("www/lineup/ucsd_model_data.json").get("meta", {})
     matchup = read_json("www/matchup/matchup_data.json").get("meta", {})
-    d1 = source_date("Division I stats last pulled", division_i)
+    d1 = source_date("Division I stats last pulled", division_i, DAILY_STALE_AFTER)
     eligibility = source_date(
         "5 in 5 eligibility list last updated",
         dates.get("data/current/five_in_five_watchlist_2027_28.csv"),
@@ -56,9 +70,9 @@ def dashboard_source_dates(division_i, division_ii_file, historical_season):
         "fif": [eligibility, d1],
         "info": [source_date("Guide last updated", dates.get("archetype_process_explainer.md"))],
         "wl": [d1, d2, d3],
-        "ucsd": [source_date("Lineup model last built", lineup.get("generatedAt"))],
+        "ucsd": [source_date("Lineup data last changed", lineup.get("generatedAt"))],
         "gameplan": [
             source_date("Game plan dataset last built", matchup.get("generatedAt")),
-            source_date("Underlying stats last pulled", matchup.get("snapshotRetrievedAt")),
+            source_date("Underlying stats last pulled", matchup.get("snapshotRetrievedAt"), DAILY_STALE_AFTER),
         ],
     }

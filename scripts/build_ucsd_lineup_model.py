@@ -257,6 +257,24 @@ def official_player_record(info: dict, row: pd.Series | None, peer_df: pd.DataFr
     return rec
 
 
+def keep_build_time_if_unchanged(out, path):
+    """Keep the published build time when nothing but the time would change.
+
+    The page shows generatedAt as "last built", so a rebuild from the same
+    inputs must not make old data look new (or create a commit).
+    """
+    try:
+        previous = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    old_time = previous.get("meta", {}).get("generatedAt")
+    previous.get("meta", {}).pop("generatedAt", None)
+    current = json.loads(json.dumps(out, allow_nan=False))
+    current["meta"].pop("generatedAt", None)
+    if old_time and previous == current:
+        out["meta"]["generatedAt"] = old_time
+
+
 def main() -> None:
     df = pd.read_csv(D1_PATH, low_memory=False)
     peer_df = df[(df["mins_per_game"] >= MIN_MPG_FOR_FIT) & (df["GP"] >= MIN_GP_FOR_FIT)]
@@ -306,6 +324,7 @@ def main() -> None:
         "portal": portal,
     }
 
+    keep_build_time_if_unchanged(out, OUT_PATH)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(out, indent=2, allow_nan=False))
 

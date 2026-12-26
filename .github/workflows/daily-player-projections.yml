@@ -32,7 +32,9 @@ jobs:
         github.event.workflow_run.conclusion == 'success' &&
         (github.event.workflow_run.event == 'schedule' ||
          github.event.workflow_run.event == 'workflow_dispatch')))
-    runs-on: ubuntu-latest
+    # This job downloads from Torvik, which refuses GitHub-hosted runners.
+    # See DATA_PIPELINE.md.
+    runs-on: ${{ vars.TORVIK_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 50
     outputs:
       generated: ${{ steps.forecast.outputs.generated }}

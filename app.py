@@ -66,13 +66,7 @@ TRITON_TRACKER_DEFAULT_IDEALS = [
     {"player_name": "Aniwaniwa Tait-Jones", "team": "UC San Diego", "year": 2025},
     {"player_name": "Tyler McGhie", "team": "UC San Diego", "year": 2025},
 ]
-SIMILARITY_BETA_MOVEMENT = [
-    [1, 0, -2, 2, -1],
-    [0, 2, -1, 1, 0],
-    [2, -1, 0, -2, 1],
-]
 HISTORICAL_CURRENT_COMP_CACHE = {}
-LIVE_BUILD_STAMP = "TEST BUILD 09-03-2026 · triton-tracker"
 
 
 def resolve_current_d2_schema_path():
@@ -1097,16 +1091,6 @@ def similarity_beta_comp_metric(comp, key):
     return f"{num:.1f}"
 
 
-def similarity_beta_movement(board_index: int, rank_index: int):
-    board = SIMILARITY_BETA_MOVEMENT[board_index % len(SIMILARITY_BETA_MOVEMENT)]
-    delta = board[rank_index % len(board)]
-    if delta > 0:
-        return ("up", f"↑ {delta}")
-    if delta < 0:
-        return ("down", f"↓ {abs(delta)}")
-    return ("flat", "—")
-
-
 def similarity_beta_compare_payload(row, comp, *, return_to: str = ""):
     if row is None or not comp.get("player_id"):
         return "{}"
@@ -1122,7 +1106,6 @@ def similarity_beta_compare_payload(row, comp, *, return_to: str = ""):
 def similarity_beta_rows(row, comps, board_index: int, *, compact: bool = True, return_to: str = ""):
     rows = []
     for i, comp in enumerate(comps):
-        movement_class, movement_label = similarity_beta_movement(board_index, i)
         payload = similarity_beta_compare_payload(row, comp, return_to=return_to)
         rows.append(
             ui.div(
@@ -1132,7 +1115,6 @@ def similarity_beta_rows(row, comps, board_index: int, *, compact: bool = True, 
                     "title": f"Compare {row.get('player_name', 'ideal player') if row is not None else 'ideal player'} to {comp['name']}",
                 },
                 ui.div(str(comp["rank"]), class_="similarity-beta-rank"),
-                ui.div(movement_label, class_=f"similarity-beta-move {movement_class}"),
                 ui.div(
                     ui.div(comp["name"], class_="similarity-beta-player"),
                     ui.div(
@@ -1176,7 +1158,6 @@ def similarity_beta_table_head():
     return ui.div(
         {"class": "similarity-beta-table-head"},
         ui.div("#"),
-        ui.div("Δ"),
         ui.div("Current player"),
         ui.div("PPG"),
         ui.div("APG"),
@@ -1339,7 +1320,6 @@ def make_triton_tracker_content(saved_ids):
                     class_="similarity-beta-subtitle",
                 ),
             ),
-            ui.div("Movement = change since last refresh", class_="similarity-beta-refresh-note"),
         ),
         ui.div(
             {"class": "similarity-beta-section-head"},
@@ -4494,6 +4474,14 @@ app_ui = ui.page_fluid(
                 gap: 2px 16px;
             }
             .dashboard-source-date[hidden] { display: none; }
+            .source-date-stale {
+                color: #8a4b00;
+                background: #fff4e0;
+                border: 1px solid #f0c27a;
+                border-radius: 4px;
+                padding: 1px 6px;
+                font-weight: 600;
+            }
             #tab-content {
                 flex:1; overflow:hidden;
                 display:flex; flex-direction:column;
@@ -4829,7 +4817,7 @@ app_ui = ui.page_fluid(
             .similarity-beta-table-head,
             .similarity-beta-row {
                 display:grid;
-                grid-template-columns:32px 42px minmax(0, 1fr) 48px 48px 48px;
+                grid-template-columns:32px minmax(0, 1fr) 48px 48px 48px;
                 gap:10px;
                 align-items:center;
             }
@@ -4868,14 +4856,6 @@ app_ui = ui.page_fluid(
                 font-size:24px;
                 line-height:1;
             }
-            .similarity-beta-move {
-                font-family:var(--mono);
-                font-size:13px;
-                font-weight:700;
-            }
-            .similarity-beta-move.up { color:#7cc47a; }
-            .similarity-beta-move.down { color:#e06f5f; }
-            .similarity-beta-move.flat { color:var(--ink-3); }
             .similarity-beta-player-cell {
                 min-width:0;
             }

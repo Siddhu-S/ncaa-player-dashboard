@@ -10,8 +10,9 @@ pipeline, the player forecast exporter, and the Ratings page.
 
 - `data/raw/division_i/<season>/<retrieval>/` holds the original Torvik player
   CSV, shooting JSON, and retrieval time for each pull.
-- `data/current/division-i-<season>.csv` is the validated snapshot consumed by
-  Division I and Triton Zone. A failed build leaves the previous file in place.
+- `data/current/division-i-<season>.csv` is the checked snapshot consumed by
+  Division I, Triton Zone, Triton Tracker, 5 in 5 and Game Plan. A failed build
+  or check leaves the previous file in place.
 - `data/historical/` holds the completed-season index and precomputed historical
   comparison tables.
 - `pages/division_i/`, `pages/triton_zone/`, and `pages/historical_players/`
@@ -20,11 +21,12 @@ pipeline, the player forecast exporter, and the Ratings page.
 
 #### Refreshing 2026–27 Division I data
 
-The live dashboard loads `data/current/division-i-2027.csv`. The Daily
-Division I preview snapshot workflow runs at 6:30 a.m. Pacific and uploads
-raw inputs and the validated CSV as separate artifacts. To publish an update,
-replace the tracked CSV with the validated artifact or build it locally from
-the repository root. Then commit the CSV to trigger the GitHub Pages rebuild.
+The live dashboard loads `data/current/division-i-2027.csv`. The **Daily
+Division I preview snapshot** workflow downloads it from Torvik twice a day,
+checks it against the published snapshot and the Ratings pipeline, and commits
+it together with the Game Plan data. A failed check publishes nothing. See
+[DATA_PIPELINE.md](DATA_PIPELINE.md) for the sources, the checks, the runner
+setup and the maintenance routine. To build locally from the repository root:
 
 ```sh
 python scripts/build_division_i_snapshot.py --season 2027
