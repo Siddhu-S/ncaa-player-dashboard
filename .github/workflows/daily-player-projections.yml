@@ -46,9 +46,21 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      # GitHub's Python installer for macOS only installs into /Users/runner,
+      # which a self-hosted Mac doesn't have. On self-hosted runners, uv
+      # downloads Python 3.12 into the runner's own folder instead.
       - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        if: runner.environment != 'github-hosted'
+      - name: Set up Python 3.12 on the self-hosted runner
+        if: runner.environment != 'github-hosted'
+        run: |
+          rm -rf "$RUNNER_TEMP/venv"
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Check the published Ratings cutoff
         id: cutoff
         env:
