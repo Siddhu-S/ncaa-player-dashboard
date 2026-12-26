@@ -960,7 +960,7 @@ def archetype_label(value):
 # ─────────────────────────────────────────────────────────────────────────
 
 def bar_row(lbl, pv, av, mx, fmt=None):
-    fmt = fmt or (lambda v: f"{v:.2f}")
+    fmt = fmt or (lambda v: f"{v:.1f}")
     wp  = min(100.0, (pv / mx) * 100) if mx else 0.0
     wa  = min(100.0, (av / mx) * 100) if mx else 0.0
     return ui.div({"class": "cmp-row"},
@@ -2416,24 +2416,24 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
 
     pf_value = pd.to_numeric(pd.Series([row.get("pf", np.nan)]), errors="coerce").iloc[0]
     season_statline = [
-        stat_box("MIN", f"{row['mpg']:.1f}", league_avg["mpg"]),
-        stat_box("PTS", f"{row['ppg']:.1f}", league_avg["ppg"]),
-        stat_box("REB", f"{row['rpg']:.1f}", league_avg["rpg"]),
-        stat_box("AST", f"{row['apg']:.1f}", league_avg["apg"]),
-        stat_box("TOV", f"{row['tov']:.1f}", league_avg["tov"]),
-        stat_box("FOUL", f"{pf_value:.1f}", league_avg["pf"]) if pd.notna(pf_value) else ui.div(),
-        stat_box("STL", f"{row['spg']:.2f}", league_avg["spg"]),
-        stat_box("BLK", f"{row['bpg']:.2f}", league_avg["bpg"]),
-        stat_box("FG%", f"{row['fg']*100:.1f}", league_avg["fg"] * 100),
-        stat_box("3P%", f"{row['tp']*100:.1f}", league_avg["tp"] * 100),
-        stat_box("FT%", f"{row['ft']*100:.1f}", league_avg["ft"] * 100),
+        stat_box("MIN", row['mpg'], league_avg["mpg"]),
+        stat_box("PTS", row['ppg'], league_avg["ppg"]),
+        stat_box("REB", row['rpg'], league_avg["rpg"]),
+        stat_box("AST", row['apg'], league_avg["apg"]),
+        stat_box("TOV", row['tov'], league_avg["tov"]),
+        stat_box("FOUL", pf_value, league_avg["pf"]) if pd.notna(pf_value) else ui.div(),
+        stat_box("STL", row['spg'], league_avg["spg"]),
+        stat_box("BLK", row['bpg'], league_avg["bpg"]),
+        stat_box("FG%", row['fg']*100, league_avg["fg"] * 100),
+        stat_box("3P%", row['tp']*100, league_avg["tp"] * 100),
+        stat_box("FT%", row['ft']*100, league_avg["ft"] * 100),
     ]
     bpm_value = pd.to_numeric(pd.Series([row.get("bpm", np.nan)]), errors="coerce").iloc[0]
     has_archetype_v2 = bool(row.get("archetype_v2_available", False)) or pd.notna(
         row.get("archetype_v2_primary_label", pd.NA)
     )
     if pd.notna(assisted_fg_pct):
-        season_statline.append(stat_box("AST'D FG%", f"{assisted_fg_pct*100:.1f}", 0))
+        season_statline.append(stat_box("AST'D FG%", assisted_fg_pct*100, 0))
     efficiency_statline = []
     if division_label == "D-I":
         efficiency_defs = [
@@ -2456,9 +2456,9 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
             if pd.isna(num):
                 continue
             if as_percent:
-                efficiency_statline.append(stat_box(label, f"{num*100:.1f}", float(avg_num) * 100))
+                efficiency_statline.append(stat_box(label, num*100, float(avg_num) * 100))
             else:
-                efficiency_statline.append(stat_box(label, f"{num:.1f}", float(avg_num)))
+                efficiency_statline.append(stat_box(label, num, float(avg_num)))
     stat_view_id = f"stat-view-{player_id}"
     season_panel_id = f"season-statline-{player_id}"
     eff_panel_id = f"efficiency-statline-{player_id}"
@@ -2475,7 +2475,7 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         season_statline = list(ratings["season"])
         assisted_mean = df.loc[(df["rim_made_total"] + df["pbp_mid_made"] + df["pbp_three_made"]) > 0,
                                "assisted_fg_pct"].mean()
-        season_statline.append(stat_box("AST'D FG%", f"{assisted_fg_pct*100:.1f}" if total_made > 0 else "—",
+        season_statline.append(stat_box("AST'D FG%", assisted_fg_pct*100 if total_made > 0 else None,
                                         assisted_mean * 100))
         efficiency_statline = ratings["efficiency"]
         bar_defs = ratings["bars"]

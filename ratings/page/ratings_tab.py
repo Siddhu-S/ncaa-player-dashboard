@@ -576,15 +576,14 @@ def skill_display(record, key, stat):
 
 
 def stat_box(lbl, val, avg):
-    if val == "—" or pd.isna(avg):
-        return ui.div(ui.div(val, class_="num"), ui.div(lbl, class_="lbl"), class_="stat-cell")
-    delta = float(val) - float(avg)
-    sign  = "+" if delta >= 0 else ""
-    cls   = "up" if delta > 0.001 else ("down" if delta < -0.001 else "")
-    return ui.div({"class": "stat-cell"},
-                  ui.div(str(val), class_="num"),
-                  ui.div(lbl,      class_="lbl"),
-                  ui.div(f"{sign}{delta:.3f} vs avg" if lbl == "FTR" else f"{sign}{delta:.1f} vs avg", class_=f"delta {cls}"))
+    display = f"{val:.1f}" if pd.notna(val) else "—"
+    comparison = None
+    if pd.notna(val) and pd.notna(avg):
+        delta = round(float(val) - float(avg), 1) or 0.0
+        cls = "up" if delta > 0 else ("down" if delta < 0 else "")
+        comparison = ui.div(f"{delta:+.1f} vs avg", class_=f"delta {cls}")
+    return ui.div(ui.div(display, class_="num"), ui.div(lbl, class_="lbl"),
+                  comparison, class_="stat-cell")
 
 
 def ratings_detail(frame, player):
@@ -605,27 +604,27 @@ def ratings_detail(frame, player):
             return None, None
         return player.get(key), frame[key].mean()
 
-    def cell(label, key, digits=1):
+    def cell(label, key):
         value, avg = values(key)
         scale = 100 if label.endswith("%") else 1
-        display = f"{value * scale:.{digits}f}" if pd.notna(value) else "—"
-        return stat_box(label, display, avg * scale if pd.notna(avg) else None)
+        scaled = value * scale if pd.notna(value) else None
+        return stat_box(label, scaled, avg * scale if pd.notna(avg) else None)
 
     season = [
         cell("MIN", "mpg"), cell("PTS", "ppg"), cell("REB", "rpg"), cell("AST", "apg"),
-        cell("TOV", "topg"), cell("FOUL", "pfpg"), cell("STL", "spg", 2), cell("BLK", "bpg", 2),
+        cell("TOV", "topg"), cell("FOUL", "pfpg"), cell("STL", "spg"), cell("BLK", "bpg"),
         cell("FG%", "fg"), cell("3P%", "actual_three"), cell("FT%", "actual_ft"),
     ]
     efficiency = [
         cell("eFG%", "efg"), cell("ORB%", "actual_orb"), cell("DRB%", "actual_drb"),
         cell("AST%", "actual_ast"), cell("STL%", "actual_stl"), cell("BLK%", "actual_blk"),
         cell("3P%", "actual_three"), cell("USG%", "actual_usage"), cell("FT%", "actual_ft"),
-        cell("FTR", "actual_ftr", 3), cell("TOV%", "actual_personal_tov"), cell("PF/40", "pf40"),
+        cell("FTR", "actual_ftr"), cell("TOV%", "actual_personal_tov"), cell("PF/40", "pf40"),
     ]
     bars = []
     for label, key, maximum, fmt in (
         ("PPG", "ppg", 30, ".1f"), ("RPG", "rpg", 14, ".1f"), ("APG", "apg", 12, ".1f"),
-        ("SPG", "spg", 4, ".2f"), ("BPG", "bpg", 4, ".2f"),
+        ("SPG", "spg", 4, ".1f"), ("BPG", "bpg", 4, ".1f"),
         ("3P%", "actual_three", .55, ".1%"), ("TS%", "ts", .75, ".1%"),
     ):
         value, avg = values(key)

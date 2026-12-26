@@ -35,15 +35,17 @@ class RatingsProfileTest(unittest.TestCase):
 
         self.assertEqual(panel("season"), [
             ("MIN", "4.2"), ("PTS", "2.2"), ("REB", "0.0"), ("AST", "0.8"),
-            ("TOV", "2.2"), ("FOUL", "3.0"), ("STL", "1.12"), ("BLK", "0.25"),
+            ("TOV", "2.2"), ("FOUL", "3.0"), ("STL", "1.1"), ("BLK", "0.2"),
             ("FG%", "50.0"), ("3P%", "—"), ("FT%", "12.5"),
         ])
         self.assertEqual(panel("efficiency"), [
             ("eFG%", "62.5"), ("ORB%", "12.5"), ("DRB%", "12.5"), ("AST%", "12.5"),
             ("STL%", "12.5"), ("BLK%", "12.5"), ("3P%", "—"), ("USG%", "12.5"),
-            ("FT%", "12.5"), ("FTR", "0.375"), ("TOV%", "12.5"), ("PF/40", "28.9"),
+            ("FT%", "12.5"), ("FTR", "0.4"), ("TOV%", "12.5"), ("PF/40", "28.9"),
         ])
         self.assertIn("vs avg", str(detail["season"][0]))
+        self.assertIn("+0.0 vs avg", str(detail["efficiency"][9]))
+        self.assertIn("+0.5 vs avg", str(tab.stat_box("FTR", 0.882, 0.384)))
         self.assertIn(">0.375<", rendered)
         self.assertIn(">12.5%<", rendered)
 
