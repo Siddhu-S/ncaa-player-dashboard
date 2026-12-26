@@ -40,7 +40,16 @@ def source_date(label, value, stale_after=None):
     return ui.span(f"{label} ", stamp)
 
 
-def dashboard_source_dates(division_i, division_ii_file, historical_season):
+def box_stats_note(box_stats):
+    if not box_stats:
+        return ui.span("Games and per-game stats: Torvik")
+    return ui.span(
+        f"Games and per-game stats from Ratings box scores through {box_stats['through_date']} "
+        f"({box_stats['matched']:,} of {box_stats['players']:,} players; the rest use Torvik)"
+    )
+
+
+def dashboard_source_dates(division_i, division_ii_file, historical_season, box_stats=None):
     dates = read_json("dashboard_source_dates.json")
     historical_files = (
         f"data/historical/d1_historical_current_category_scores_{historical_season}.csv",
@@ -52,6 +61,7 @@ def dashboard_source_dates(division_i, division_ii_file, historical_season):
     lineup = read_json("www/lineup/ucsd_model_data.json").get("meta", {})
     matchup = read_json("www/matchup/matchup_data.json").get("meta", {})
     d1 = source_date("Division I stats last pulled", division_i, DAILY_STALE_AFTER)
+    box = box_stats_note(box_stats)
     eligibility = source_date(
         "5 in 5 eligibility list last updated",
         dates.get("data/current/five_in_five_watchlist_2027_28.csv"),
@@ -61,13 +71,13 @@ def dashboard_source_dates(division_i, division_ii_file, historical_season):
     archive = source_date("Historical datasets last updated", historical)
     return {
         "ratings": [ui.output_ui("ratings_last_updated", inline=True)],
-        "d1": [d1],
+        "d1": [d1, box],
         "d2": [d2],
         "d3": [d3],
-        "sim-beta": [d1, archive],
+        "sim-beta": [d1, box, archive],
         "hist": [archive, d1],
-        "triton": [d1, eligibility],
-        "fif": [eligibility, d1],
+        "triton": [d1, box, eligibility],
+        "fif": [eligibility, d1, box],
         "info": [source_date("Guide last updated", dates.get("archetype_process_explainer.md"))],
         "wl": [d1, d2, d3],
         "ucsd": [source_date("Lineup data last changed", lineup.get("generatedAt"))],

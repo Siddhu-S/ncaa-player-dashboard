@@ -9,12 +9,19 @@
 | Transfer portal (Torvik) | Portal entries and availability | Refuses to save a download that's empty or more than 10% smaller than the current cache | Portal status |
 | D-II, D-III, historical, 5 in 5 list | Static files in the repo | None. Updated by hand. | Seasonal reference |
 
-**Known Torvik problem.** On Dec 9, 2026, Torvik's listed points per game didn't
-match its own made-shot totals ((FTM + 2×2PM + 3×3PM) ÷ GP) for about half of
-players. The totals themselves matched the Ratings pipeline for 99% of players.
-The checker reports this as a warning on every run. Player profiles now take
-games and per-game stats from Ratings when the player has a Ratings row; the
-Division I board and the Triton boards still use Torvik's averages.
+**Known Torvik problem, and how the site handles it.** Torvik's per-game
+averages don't match its own season totals: listed points per game differs
+from (FTM + 2×2PM + 3×3PM) ÷ GP for about half of players, and minutes,
+rebounds and assists per game are off for many too. Torvik's totals do match
+the Ratings pipeline for 99% of players. So when the site is built,
+`pages/division_i/ratings_box.py` replaces games, minutes, points, rebounds,
+assists, steals, blocks and the assist-to-turnover ratio with the Ratings
+values for every Torvik player with exactly one Ratings match. The Ratings CSV
+is bundled by `rebuild-pages.yml`. Advanced stats (ORtg, usage, shooting
+percentages, shot zones, rebound and assist rates) stay Torvik. The source line
+on each page says how many players use Ratings numbers and through which date.
+Running the app locally without `ratings/page/player-ratings.csv` shows
+Torvik's averages. The checker still reports the Torvik mismatch as a warning.
 
 ## Workflows
 

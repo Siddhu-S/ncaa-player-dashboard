@@ -92,7 +92,12 @@ D2 = load_data(
     id_prefix="d2p",
     min_mpg=10,
 )
-D1 = load_division_i(HERE, snapshot=D1_SNAPSHOT, season=D1_CURRENT_SEASON)
+# The site build bundles the latest Ratings CSV here (rebuild-pages.yml). When
+# it's present, Division I games and per-game box stats come from Ratings.
+D1_RATINGS_BOX_PATH = HERE / "ratings" / "page" / "player-ratings.csv"
+D1 = load_division_i(
+    HERE, snapshot=D1_SNAPSHOT, season=D1_CURRENT_SEASON, ratings_path=D1_RATINGS_BOX_PATH,
+)
 D3 = load_data(str(HERE / "d3_data_cleaned.csv"),          id_prefix="d3p")
 HISTORICAL_NEIGHBORS = {
     "all": load_historical_neighbors(D1_CURRENT_SEASON, "all"),
@@ -5468,6 +5473,7 @@ app_ui = ui.page_fluid(
                 )
                 for tab, labels in dashboard_source_dates(
                     D1.get("retrieved_at"), resolve_current_d2_schema_path().name, D1_CURRENT_SEASON,
+                    box_stats=D1.get("raw_adjustment"),
                 ).items()
             ),
         ),
