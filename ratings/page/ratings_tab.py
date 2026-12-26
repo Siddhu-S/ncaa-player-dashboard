@@ -25,20 +25,11 @@ CSV_URL = (
     "ratings-data/player-ratings.csv"
 )
 IDENTITY_COLUMNS = (("player_name", "Player"), ("team", "Team"))
-GAME_AVERAGE_COLUMNS = dict(zip(GAME_AVERAGE_KEYS, (
-    "PPG", "RPG", "APG", "SPG", "BPG", "TO/G", "PF/G", "FG%", "eFG%", "TS%",
-), strict=True))
+GAME_AVERAGE_COLUMNS = {"ppg": "PPG", "rpg": "RPG", "apg": "APG"}
 GAME_AVERAGE_DEFINITIONS = {
     "ppg": "Points per game played in accepted Division I box scores",
     "rpg": "Rebounds per game played in accepted Division I box scores",
     "apg": "Assists per game played in accepted Division I box scores",
-    "spg": "Steals per game played",
-    "bpg": "Blocks per game played",
-    "topg": "Turnovers per game played",
-    "pfpg": "Personal fouls per game played",
-    "fg": "Field goals made / field goal attempts",
-    "efg": "Effective FG% = (FGM + 0.5 × 3PM) / FGA",
-    "ts": "True shooting = points / (2 × (FGA + 0.475 × FTA))",
 }
 RATING_COLUMNS = (
     ("epm", "EPM"),
@@ -66,7 +57,7 @@ RATING_DEFINITIONS = {
 }
 RATINGS_WATCHLIST_PREFIX = "ratings-"
 LOWER_IS_BETTER = {"tov", "personal_tov", "foul"}
-SAMPLE_COLUMNS = ("bpm_minutes", "rapm_possessions")
+SAMPLE_COLUMNS = ("bpm_minutes", "rapm_possessions", "bpm_games")
 GAMES_DEFINITION = "Tracked Division I games for the team, including games the player did not play."
 BOARD_LENGTHS = {"100": "100", "250": "250", "500": "500", "0": "All"}
 COVERAGE_COLUMNS = {
@@ -156,7 +147,7 @@ def read_ratings(raw):
         frame[column] = pd.to_numeric(frame[column])
     if "team_games" in frame:
         frame["games"] = pd.to_numeric(frame["team_games"])
-    for column in GAME_AVERAGE_COLUMNS:
+    for column in GAME_AVERAGE_KEYS:
         frame[column] = pd.to_numeric(frame[column], errors="coerce") if column in frame else float("nan")
     if "epm" in frame:
         frame["epm"] = pd.to_numeric(frame["epm"], errors="coerce")
@@ -584,55 +575,66 @@ def skill_display(record, key, stat):
     return value, projection or estimate, bool(estimate)
 
 
-def season_display(key, value):
-    if pd.isna(value):
-        return "—"
-    if key in {"fg", "efg", "ts"}:
-        return f"{value:.1%}"
-    return f"{value:.2f}" if key in {"spg", "bpg"} else f"{value:.1f}"
+def stat_box(lbl, val, avg):
+    if val == "—" or pd.isna(avg):
+        return ui.div(ui.div(val, class_="num"), ui.div(lbl, class_="lbl"), class_="stat-cell")
+    delta = float(val) - float(avg)
+    sign  = "+" if delta >= 0 else ""
+    cls   = "up" if delta > 0.001 else ("down" if delta < -0.001 else "")
+    return ui.div({"class": "stat-cell"},
+                  ui.div(str(val), class_="num"),
+                  ui.div(lbl,      class_="lbl"),
+                  ui.div(f"{sign}{delta:.3f} vs avg" if lbl == "FTR" else f"{sign}{delta:.1f} vs avg", class_=f"delta {cls}"))
 
 
 def ratings_detail(frame, player):
-    """Use the selected unfiltered board record, including its projections and ranks."""
-    projections = projections_for_season(int(player["season"]))
-    specs = skill_specs(frame, projections)
-    live = daily_efficiency(frame)
-
+    """Populate the original profile panels from the unfiltered daily board."""
     def number(key, fmt):
         value = player.get(key)
         return format(value, fmt) if pd.notna(value) else "—"
 
-    def cell(label, value, note=""):
-        return ui.div(ui.div(value or "—", class_="num"), ui.div(label, class_="lbl"),
-                      ui.div(note, class_="delta") if note else None, class_="stat-cell")
+    games = frame["bpm_games"].replace(0, float("nan"))
+    mpg = frame["bpm_minutes"] / games
+    derived = {"mpg": mpg, "pf40": 40 * frame["pfpg"] / mpg.replace(0, float("nan"))}
 
-    season = []
-    for key, label in RATING_COLUMNS:
-        rank = player.get(f"pct_{key}")
-        season.append(cell(label, number(key, "+.2f"), f"{rank:.0f}% rank" if pd.notna(rank) else ""))
-    season.extend(cell(label, season_display(key, player.get(key))) for key, label in GAME_AVERAGE_COLUMNS.items())
-    season.extend([cell("Team Games", number("games", ",.0f")),
-                   cell("BPM Min", number("bpm_minutes", ",.1f")),
-                   cell("RAPM Poss", number("rapm_possessions", ",.0f"))])
-    efficiency = []
-    for key, stat in zip(skill_columns(frame), specs, strict=True):
-        label = "TO%" if live and stat["key"] == "personal_tov" else STAT_HEADERS[stat["key"]][0]
-        actual, forecast, estimated = skill_display(player, key, stat)
-        note = ("Est. " if estimated else "Proj. ") + forecast if forecast else ""
-        efficiency.append(cell(label, actual, note))
+    def values(key):
+        if key in derived:
+            series = derived[key]
+            return series.loc[player.name], series.mean()
+        if key not in frame:
+            return None, None
+        return player.get(key), frame[key].mean()
 
-    bar_limits = {"ppg": 30, "rpg": 14, "apg": 12, "spg": 4, "bpg": 4, "ts": 0.75}
-    bars = [(GAME_AVERAGE_COLUMNS[key], player[key], frame[key].mean(), maximum,
-             lambda value, k=key: season_display(k, value))
-            for key, maximum in bar_limits.items() if pd.notna(player.get(key))]
-    games = player.get("bpm_games")
-    minutes = player.get("bpm_minutes")
-    mpg = f"{minutes / games:.1f}" if pd.notna(games) and games > 0 and pd.notna(minutes) else "—"
+    def cell(label, key, digits=1):
+        value, avg = values(key)
+        scale = 100 if label.endswith("%") else 1
+        display = f"{value * scale:.{digits}f}" if pd.notna(value) else "—"
+        return stat_box(label, display, avg * scale if pd.notna(avg) else None)
+
+    season = [
+        cell("MIN", "mpg"), cell("PTS", "ppg"), cell("REB", "rpg"), cell("AST", "apg"),
+        cell("TOV", "topg"), cell("FOUL", "pfpg"), cell("STL", "spg", 2), cell("BLK", "bpg", 2),
+        cell("FG%", "fg"), cell("3P%", "actual_three"), cell("FT%", "actual_ft"),
+    ]
+    efficiency = [
+        cell("eFG%", "efg"), cell("ORB%", "actual_orb"), cell("DRB%", "actual_drb"),
+        cell("AST%", "actual_ast"), cell("STL%", "actual_stl"), cell("BLK%", "actual_blk"),
+        cell("3P%", "actual_three"), cell("USG%", "actual_usage"), cell("FT%", "actual_ft"),
+        cell("FTR", "actual_ftr", 3), cell("TOV%", "actual_personal_tov"), cell("PF/40", "pf40"),
+    ]
+    bars = []
+    for label, key, maximum, fmt in (
+        ("PPG", "ppg", 30, ".1f"), ("RPG", "rpg", 14, ".1f"), ("APG", "apg", 12, ".1f"),
+        ("SPG", "spg", 4, ".2f"), ("BPG", "bpg", 4, ".2f"),
+        ("3P%", "actual_three", .55, ".1%"), ("TS%", "ts", .75, ".1%"),
+    ):
+        value, avg = values(key)
+        if pd.notna(value):
+            bars.append((label, value, avg, maximum, lambda v, f=fmt: format(v, f)))
     source = f"Ratings through {player['through_date']}"
-    if projections:
-        source += f" · Projections through {projections['updated_through']}"
     return dict(season=season, efficiency=efficiency, bars=bars, source=source,
-                games=number("bpm_games", ".0f"), mpg=mpg, epm=number("epm", "+.2f"), bpm=number("bpm", "+.2f"))
+                games=number("bpm_games", ".0f"), mpg=f"{mpg.loc[player.name]:.1f}" if pd.notna(mpg.loc[player.name]) else "—",
+                epm=number("epm", "+.2f"), bpm=number("bpm", "+.2f"))
 
 
 def render_ratings_board(rows, sort_column, ascending, watchlist):
@@ -699,7 +701,7 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
         for column in GAME_AVERAGE_COLUMNS:
             if column in rows:
                 value = getattr(record, column)
-                formatted = season_display(column, value)
+                formatted = f"{value:.1f}" if pd.notna(value) else "—"
                 parts.append(f'<td class="ratings-games-column">{formatted}</td>')
         for key, stat in zip(keys, stats, strict=True):
             value, forecast, estimated = skill_display(record, key, stat)

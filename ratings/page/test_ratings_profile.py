@@ -24,18 +24,28 @@ class RatingsProfileTest(unittest.TestCase):
         rendered = tab.render_ratings_board(board, "epm", False, set())
         detail = tab.ratings_detail(board, board.iloc[0])
         self.assertEqual((detail["games"], detail["mpg"], detail["bpm"]), ("4", "4.2", "+3.28"))
-        self.assertEqual(len(detail["efficiency"]), 18)
-        for cell in detail["season"][:14] + detail["efficiency"]:
-            value = cell.children[0].children[0]
-            self.assertIn(f">{value}<", rendered)
-        self.assertIn("Proj. 34.4%", str(detail["efficiency"][0]))
-        self.assertIn("Est. 46.1%", str(detail["efficiency"][1]))
-        self.assertIn("0.375", str(detail["efficiency"][-1]))
-        self.assertIn(">10<", str(detail["season"][13]))
-
         self.assertEqual(detail["epm"], "+3.81")
-        self.assertEqual([c.children[0].children[0] for c in detail["season"][6:13]],
-                         ["1.12", "0.25", "2.2", "3.0", "50.0%", "62.5%", "61.4%"])
+        for label in ("SPG", "BPG", "TO/G", "PF/G", "FG%", "eFG%", "TS%"):
+            self.assertNotIn(f">{label}<", rendered)
+        self.assertEqual(rendered.count('<td class="ratings-games-column">'), 4)
+
+        def panel(key):
+            return [(cell.children[1].children[0], cell.children[0].children[0])
+                    for cell in detail[key]]
+
+        self.assertEqual(panel("season"), [
+            ("MIN", "4.2"), ("PTS", "2.2"), ("REB", "0.0"), ("AST", "0.8"),
+            ("TOV", "2.2"), ("FOUL", "3.0"), ("STL", "1.12"), ("BLK", "0.25"),
+            ("FG%", "50.0"), ("3P%", "—"), ("FT%", "12.5"),
+        ])
+        self.assertEqual(panel("efficiency"), [
+            ("eFG%", "62.5"), ("ORB%", "12.5"), ("DRB%", "12.5"), ("AST%", "12.5"),
+            ("STL%", "12.5"), ("BLK%", "12.5"), ("3P%", "—"), ("USG%", "12.5"),
+            ("FT%", "12.5"), ("FTR", "0.375"), ("TOV%", "12.5"), ("PF/40", "28.9"),
+        ])
+        self.assertIn("vs avg", str(detail["season"][0]))
+        self.assertIn(">0.375<", rendered)
+        self.assertIn(">12.5%<", rendered)
 
     def test_box_totals(self):
         totals = dict(games=2, points=11, orb=1, drb=3, assists=2, steals=1, blocks=2,

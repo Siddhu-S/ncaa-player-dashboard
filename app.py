@@ -37,6 +37,7 @@ from pages.five_in_five.data import (
 from pages.five_in_five.view import eligibility_badge, make_five_in_five_tab, render_watchlist_table
 from ratings.page.ratings_tab import (
     CSV_URL as RATINGS_CSV_URL, ratings_tab_server, ratings_tab_ui, ratings_watchlist_player,
+    ratings_detail, stat_box,
 )
 from ratings.projections.player_projections import lineup_forecast_payload
 
@@ -957,15 +958,6 @@ def archetype_label(value):
 # ─────────────────────────────────────────────────────────────────────────
 # SHARED UI HELPERS
 # ─────────────────────────────────────────────────────────────────────────
-
-def stat_box(lbl, val, avg):
-    delta = float(val) - float(avg)
-    sign  = "+" if delta >= 0 else ""
-    cls   = "up" if delta > 0.001 else ("down" if delta < -0.001 else "")
-    return ui.div({"class": "stat-cell"},
-                  ui.div(str(val), class_="num"),
-                  ui.div(lbl,      class_="lbl"),
-                  ui.div(f"{sign}{delta:.1f} vs avg", class_=f"delta {cls}"))
 
 def bar_row(lbl, pv, av, mx, fmt=None):
     fmt = fmt or (lambda v: f"{v:.2f}")
@@ -2380,7 +2372,7 @@ def historical_comps_for_player(row, n_comp: int = 5, pool_key: str = "all"):
 
 def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, watchlist,
                       similarity_metric="mahalanobis", similarity_view="current",
-                      historical_pool="all", ratings=None, epm="—"):
+                      historical_pool="all", ratings=None):
     row  = df[df["id"] == player_id].iloc[0]
     if similarity_metric not in SIMILARITY_METRIC_LABELS:
         similarity_metric = "mahalanobis"
@@ -2480,7 +2472,11 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         ("TS%", row["ts"],  league_avg["ts"],  0.75, lambda v: f"{v*100:.1f}%"),
     ]
     if ratings is not None:
-        season_statline = ratings["season"]
+        season_statline = list(ratings["season"])
+        assisted_mean = df.loc[(df["rim_made_total"] + df["pbp_mid_made"] + df["pbp_three_made"]) > 0,
+                               "assisted_fg_pct"].mean()
+        season_statline.append(stat_box("AST'D FG%", f"{assisted_fg_pct*100:.1f}" if total_made > 0 else "—",
+                                        assisted_mean * 100))
         efficiency_statline = ratings["efficiency"]
         bar_defs = ratings["bars"]
     bars = [bar_row(l, pv, av, mx, fmt) for l, pv, av, mx, fmt in bar_defs]
@@ -2731,10 +2727,10 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                       bio_item("Class",    row["cls"]),
                       bio_item("Eligibility Used", str(int(row["eligibility"])), mono=True),
                       bio_item("Height",   height_str(int(row["heightIn"])), mono=True),
-                      bio_item("Player Games" if ratings else "Games", ratings["games"] if ratings else str(int(row["gp"])), mono=True),
+                      bio_item("Games", ratings["games"] if ratings else str(int(row["gp"])), mono=True),
                       bio_item("Min/G", ratings["mpg"] if ratings else f"{row['mpg']:.1f}", mono=True),
                       bio_item("BPM", ratings["bpm"] if ratings else f"{bpm_value:.1f}" if pd.notna(bpm_value) else "N/A", mono=True),
-                      bio_item("EPM", ratings["epm"] if ratings else epm, mono=True) if division_label == "D-I" else None),
+                      bio_item("EPM", ratings["epm"] if ratings else "—", mono=True) if division_label == "D-I" else None),
                ui.div(
                    ui.div("Archetype", class_="col-title"),
                    ui.div(
@@ -2760,7 +2756,7 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         ui.div({"class": "detail-col"},
                ui.div(
                    {"class": "statline-header"},
-                   ui.div("Ratings " if ratings else "Season Statline ", ui.span(
+                   ui.div("Season Statline ", ui.span(
                        D1_SEASON_LABEL if division_label == "D-I" else "2025–26", class_="sub"
                    ), class_="col-title"),
                    ui.div(
@@ -6105,16 +6101,16 @@ def server(input, output, session):
         pool_ = modal_similarity_pool.get()
         row = df_[df_["id"] == pid]
         if row.empty: return
-        epm = "—"
-        if div_ == "D-I" and not context:
+        detail = context[0] if context else None
+        if div_ == "D-I" and detail is None:
             board = ratings_board()
-            if board is not None and "epm" in board:
-                matches = board.loc[board["profile_id"] == pid, "epm"]
-                if len(matches) == 1 and pd.notna(matches.iloc[0]):
-                    epm = f"{matches.iloc[0]:+.2f}"
+            if board is not None:
+                matches = board.loc[board["profile_id"] == pid]
+                if len(matches) == 1:
+                    detail = ratings_detail(board, matches.iloc[0])
         modal_player.set(pid)
         ui.modal_show(make_detail_modal(pid, df_, la_, sf_, div_, wl, metric_, view_, pool_,
-                                        ratings=context[0] if context else None, epm=epm))
+                                        ratings=detail))
 
     def reopen_detail(pid):
         # Keep the clicked Ratings snapshot across similarity controls and Compare Back.
