@@ -18,6 +18,13 @@ LINEUP_NAMES = {
 }
 # Stable provider IDs identify players missing from the NCAA roster asset.
 MISSING_ROSTER_PLAYERS = {
+    # https://letsgopeay.com/sports/mens-basketball/stats/2026-27/lipscomb/boxscore/14472
+    ("627285", "GREEDY.WILLIAMS"): ("espn:5108909", "Greedy Williams"),
+    # https://radfordathletics.com/sports/mens-basketball/stats/2026-27/elon/boxscore/14784
+    ("627253", "MICHAEL.FOLARIN"): ("espn:4897854", "Michael Folarin"),
+    # https://vcuathletics.com/sports/mens-basketball/stats/2026-27/morgan-state/boxscore/9919
+    ("627449", "DIONTE.JOHNSON"): ("espn:5108775", "Dionte Johnson"),
+    ("627449", "TOBEANNA.NNDOZIE"): ("espn:5108777", "Toby Nnadozie"),
     # NCAA box tags and ESPN athletes for 401916309, 401923266 and 401929203.
     ("627390", "CADE.TYSON"): ("espn:5107970", "Cade Tyson"),
     ("627476", "JEVIN.MUNIZ"): ("espn:5108770", "Jevin Muniz"),
@@ -94,6 +101,10 @@ LATE_SUBSTITUTIONS = {
 }
 # Expected matchup and published score, followed by the school box-score result.
 SWAPPED_SCORES = {
+    # https://usfdons.com/news/2026/12/22/mens-basketball-bordon-leads-dons-in-texas-legends-college-classic-finale
+    "6643130": ("Tulsa", "San Francisco", (48, 77), (77, 48)),
+    # https://utahstateaggies.com/news/2026/12/21/mens-basketball-no-17-aggies-fall-to-george-washington-78-66.aspx
+    "6643388": ("George Washington", "Utah St.", (66, 78), (78, 66)),
     # https://smumustangs.com/game-center/14737
     "6631139": ("SMU", "Minnesota", (84, 85), (85, 84)),
     # https://loyolaramblers.com/news/2026/12/18/mens-basketball-dawson-leads-ramblers-vs-fau-valentine-tallies-100th-career-win.aspx

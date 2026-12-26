@@ -6,12 +6,13 @@ from unittest.mock import patch
 
 import daily_ratings as daily
 from rapm_repairs import SWAPPED_SCORES, expected_score
-from rebuild_espn_rapm import Play, replay, TEXAS_CUTOFF
+from rebuild_espn_rapm import Play, replay, TEXAS_CUTOFF, repair_december_22_substitutions
 
 
 class DecemberCoverage(unittest.TestCase):
     def test_reversed_scores_require_exact_teams_and_original_score(self):
-        for contest in ("6631139", "6639104", "6639465", "6630272", "6639116", "6654134"):
+        for contest in ("6631139", "6639104", "6639465", "6630272", "6639116", "6654134",
+                        "6643130", "6643388"):
             home, away, raw, final = SWAPPED_SCORES[contest]
             with self.subTest(contest=contest):
                 row = dict(home=home, away=away, home_score=str(raw[0]), away_score=str(raw[1]))
@@ -19,6 +20,29 @@ class DecemberCoverage(unittest.TestCase):
                 self.assertEqual(expected_score(contest, dict(row, away="Other")), raw)
                 row.update(home_score=str(final[0]), away_score=str(final[1]))
                 self.assertEqual(expected_score(contest, row), final)
+
+    def test_radford_keeps_original_swap_and_scoring_play(self):
+        shot = Play(1, 1011, "shot", "2515", "5313522", 2)
+        def swap(clock):
+            return [Play(1, clock, "out", "2515", "5241428"), Play(1, clock, "in", "2515", "5313522")]
+        plays = swap(1038) + [shot] + swap(1011)
+        repair_december_22_substitutions("401921147", plays, {})
+        self.assertEqual(plays, swap(1038) + [shot])
+        updated = [shot] + swap(1011)
+        repair_december_22_substitutions("401921147", updated, {})
+        self.assertEqual(updated, [shot] + swap(1011))
+
+    def test_fairfield_requires_dnp_and_matching_return(self):
+        departure = Play(1, 721, "out", "2217", "5241487")
+        entry = Play(1, 361, "in", "2217", "5311733")
+        plays = [departure, entry]
+        repair_december_22_substitutions("401923314", plays, {("2217", "5241487"): True})
+        self.assertEqual(plays, [departure, entry])
+        repair_december_22_substitutions("401923314", plays, {})
+        self.assertEqual(plays, [Play(1, 721, "out", "2217", "5311733"), entry])
+        revised = [departure]
+        repair_december_22_substitutions("401923314", revised, {})
+        self.assertEqual(revised, [departure])
 
     def test_overnight_listing_reuses_stored_espn_game(self):
         canonical = "espn:401917570"

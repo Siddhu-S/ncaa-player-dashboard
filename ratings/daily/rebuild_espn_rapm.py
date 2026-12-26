@@ -13,6 +13,13 @@ from player_ratings import ROOT, feed_rows, game_logs, key, roster_jersey_ids, r
 from rapm_repairs import MISSING_ROSTER_PLAYERS
 
 SOURCE_NOTES = {
+    "401921147": ("Jackson left for Ferreira at 17:18. Ferreira scored at 16:51 "
+                  "before the log repeated the same substitution.",
+                  "https://radfordathletics.com/sports/mens-basketball/stats/2026-27/elon/boxscore/14784"),
+    "401923314": ("Ostop did not play. Rawlins is the only starter who can leave at 12:01 "
+                  "and re-enter at 6:01 without a conflicting substitution. The NCAA feed "
+                  "shows TEAM leaving at 12:01. Use the six-minute absence for RAPM.",
+                  "https://fairfieldstags.com/boxscore.aspx?id=15584&path=mbball"),
     "401917564": ("NCAA contest 6641847 keeps Dudley on court across 2H 10:28. "
                   "Osborne had already exited at 10:44. The second swap is redundant.",
                   "https://nmstatesports.com/sports/mens-basketball/stats/2026-27/saint-mary-s/boxscore/19644"),
@@ -95,6 +102,10 @@ SUBSTITUTION_ACTORS = {
 }
 # Independent school boxes and play-by-play corroborate these replay times.
 VERIFIED_REPLAY_MINUTES = {
+    # Rawlins plays all but the 12:01 to 6:01 interval. Munkadi plays
+    # 12:01–10:00 in the first half, then 12:52–9:22 and 5:13–2:39.
+    "401923314": ("https://fairfieldstags.com/boxscore.aspx?id=15584&path=mbball",
+                  {"Halon Rawlins": 34, "Isaac Munkadi": 485 / 60}),
     # Contest 6641847: the NCAA player box records 3.717, 30.867 and
     # 10.483 minutes. Zougris scores at 2:12 and 0:50 after the repeated
     # 2:26 substitutions, corroborating his presence through the finish.
@@ -273,6 +284,26 @@ def repair_utep_replay(plays):
             plays[i] = block[source]
 
 
+def repair_december_22_substitutions(event, plays, players):
+    """Apply only to the original first-half conflicts, leaving revised feeds alone."""
+    if event == "401921147":
+        swaps = [(p.clock, p.kind, p.player) for p in plays
+                 if p.period == 1 and p.team == "2515" and p.kind in {"in", "out"}
+                 and 1011 <= p.clock <= 1038 and p.player in {"5241428", "5313522"}]
+        expected = [(clock, kind, player) for clock in (1038, 1011)
+                    for kind, player in (("out", "5241428"), ("in", "5313522"))]
+        if swaps == expected:
+            plays[:] = [p for p in plays if not (p.period == 1 and p.team == "2515"
+                        and (p.clock, p.kind, p.player) in expected[2:])]
+    elif event == "401923314" and ("2217", "5241487") not in players:
+        changes = [(i, p) for i, p in enumerate(plays) if p.period == 1 and p.team == "2217"
+                   and p.kind in {"in", "out"} and p.player in {"5241487", "5311733"}]
+        if [(p.clock, p.kind, p.player) for _, p in changes] == [
+                (721, "out", "5241487"), (361, "in", "5311733")]:
+            index, departure = changes[0]
+            plays[index] = replace(departure, player="5311733")
+
+
 def espn_game(summary, event=""):
     game = summary["header"]["competitions"][0]
     teams = {club["homeAway"]: club["id"] for club in game["competitors"]}
@@ -334,6 +365,7 @@ def espn_game(summary, event=""):
         stint = [(p.period, p.clock, p.kind) for p in plays if (p.team, p.player) == ("61", "5174664")]
         if stint == [(1, 854, "in"), (1, 854, "out")]:
             players["61", "5174664"] = ("Markel Jennings", "12", False, 0, 0)
+    repair_december_22_substitutions(event, plays, players)
     if event == "401917564":
         swaps = [(p.clock, p.kind, p.player) for p in plays
                  if p.period == 2 and p.team == "166" and p.kind in {"in", "out"}
