@@ -22,9 +22,7 @@ can show it on the run page.
 
 import argparse
 import csv
-import json
 import math
-import re
 import sys
 from datetime import date, datetime
 from io import StringIO
@@ -35,14 +33,13 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from pages.division_i.ratings_box import alias_maps, team_key  # noqa: E402
 from ratings.projections.projection_keys import name_key  # noqa: E402
 
 RATINGS_URL = (
     "https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/"
     "ratings-data/player-ratings.csv"
 )
-TEAM_ALIASES = ROOT / "ratings" / "page" / "profile_team_aliases.json"
-PLAYER_ALIASES = ROOT / "ratings" / "page" / "profile_player_aliases.csv"
 
 # Thresholds. Each is a share of the players the check applies to.
 MIN_TEAMS = 355               # Division I has 365 teams; allow a few with no games yet.
@@ -53,19 +50,6 @@ MAX_GP_OUTLIERS = 0.02        # matched players whose games played differ by mor
 MAX_PPG_OUTLIERS = 0.03       # matched players with equal games but points per game off
 PPG_TOLERANCE = 0.15          # points per game; Ratings rounds to 0.1
 PACIFIC = ZoneInfo("America/Los_Angeles")
-
-
-def team_key(value):
-    """Same normalization the Ratings tab uses to link players (app.normalize_team_lookup_key)."""
-    key = str(value or "").strip().lower().replace("&", " and ").replace("'", "")
-    key = re.sub(r"[^a-z0-9]+", " ", key)
-    for pattern, replacement in (
-        (r"\bsaint\b", "st"), (r"\bstate\b", "st"), (r"\bcalifornia\b", "cal"),
-        (r"\buniversity\b", "u"), (r"\bnorth carolina\b", "nc"), (r"\bsouth carolina\b", "sc"),
-        (r"\btexas a and m\b", "texas am"), (r"\btexas a m\b", "texas am"),
-    ):
-        key = re.sub(pattern, replacement, key)
-    return re.sub(r"\s+", " ", key).strip()
 
 
 def read_csv(source):
@@ -148,13 +132,7 @@ def check_against_previous(checks, new, previous):
 
 
 def ratings_keys():
-    aliases = json.loads(TEAM_ALIASES.read_text(encoding="utf-8"))
-    teams = {team_key(short): team_key(full) for short, full in aliases.items()}
-    players = {}
-    with PLAYER_ALIASES.open(newline="", encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            players[(name_key(row["ratings_name"]), row["ratings_team"])] = name_key(row["profile_name"])
-    return teams, players
+    return alias_maps()
 
 
 def check_against_ratings(checks, new, ratings, season):
@@ -259,7 +237,8 @@ def check_against_ratings(checks, new, ratings, season):
         "Torvik PPG matches its own totals",
         average_off == 0,
         f"{average_off:,} of {average_compared:,} players' listed PPG differs from (FTM + 2×2PM + 3×3PM) ÷ GP"
-        + (f": {', '.join(average_examples)}" if average_examples else ""),
+        + (f": {', '.join(average_examples)}" if average_examples else "")
+        + ". The site shows Ratings averages instead (pages/division_i/ratings_box.py).",
         warn_only=True,
     )
 

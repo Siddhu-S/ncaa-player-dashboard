@@ -587,13 +587,17 @@ def load_d1_data(
     transfer_path: str | None = None,
     recruiting_path: str | None = None,
     snapshot_season: int | None = None,
+    prepare_raw=None,
 ) -> dict:
     """
     Load D-I dataset (mbb_with_pca.csv).
     Remaps column names and rescales percentages to match the shared schema
-    expected by app.py helpers.
+    expected by app.py helpers. prepare_raw, if given, may adjust the raw rows
+    in place before anything is derived from them and returns a summary that
+    is stored as output["raw_adjustment"].
     """
     raw = pd.read_csv(csv_path, dtype={"pid": str})
+    adjustment = prepare_raw(raw) if prepare_raw else None
 
     def n(col):
         return pd.to_numeric(raw.get(col, 0), errors="coerce").fillna(0)
@@ -765,10 +769,13 @@ def load_d1_data(
     ).items():
         df[col] = values
 
+    if "box_stats_source" in raw.columns:
+        df["box_stats_source"] = t("box_stats_source", default="Torvik")
     output = _build_output(df, id_prefix)
     if snapshot_season is not None:
         timestamps = t("snapshot_retrieved_at").unique()
         if len(timestamps) != 1 or not timestamps[0]:
             raise ValueError("Division I snapshot requires a single retrieval timestamp")
         output["retrieved_at"] = pd.to_datetime(timestamps[0], utc=True)
+    output["raw_adjustment"] = adjustment
     return output

@@ -6,3 +6,6 @@ __pycache__/
 !/data/current/division-i-2027.csv
 !/data/current/five_in_five_watchlist_2027_28.csv
 /data/raw/
+
+# Bundled into the site at build time by rebuild-pages.yml; never committed.
+/ratings/page/player-ratings.csv
