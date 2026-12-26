@@ -1,12 +1,13 @@
 """Use the Ratings pipeline's box-score averages for Division I players.
 
-Torvik's per-game averages (minutes, points, rebounds, assists) don't match its
-own season totals for about half of players. For example, points per game
-differs from (FTM + 2*2PM + 3*3PM) / GP. The Ratings pipeline checks every game
-against NCAA, ESPN and school box scores, and its averages match Torvik's
-shooting totals for 99% of players. So for every Torvik player with exactly
-one Ratings match, games and per-game box stats come from Ratings. Everything
-else (ORtg, usage, shooting splits, shot zones) stays Torvik.
+The dashboard counts games against Division I opponents only. Torvik's games
+played and shooting totals already do, but its per-game averages (minutes,
+points, rebounds, assists) count every game, including games against non-D-I
+schools, like ESPN. Mixing the two would divide all-game averages by a D-I-only
+game count. The Ratings pipeline counts D-I games only and checks each one
+against NCAA, ESPN and school box scores. So for every Torvik player with
+exactly one Ratings match, games and per-game box stats come from Ratings.
+Everything else (ORtg, usage, shooting splits, shot zones) stays Torvik.
 
 Players are matched by normalized name and team, through the reviewed alias
 files the Ratings tab also uses.

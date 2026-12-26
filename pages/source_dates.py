@@ -42,10 +42,11 @@ def source_date(label, value, stale_after=None):
 
 def box_stats_note(box_stats):
     if not box_stats:
-        return ui.span("Games and per-game stats: Torvik")
+        return ui.span("Games and per-game stats: Torvik (per-game averages include non-Division I games)")
     return ui.span(
-        f"Games and per-game stats from Ratings box scores through {box_stats['through_date']} "
-        f"({box_stats['matched']:,} of {box_stats['players']:,} players; the rest use Torvik)"
+        "Games and per-game stats count Division I opponents only (ESPN counts every game) · "
+        f"Ratings box scores through {box_stats['through_date']} "
+        f"for {box_stats['matched']:,} of {box_stats['players']:,} players"
     )
 
 

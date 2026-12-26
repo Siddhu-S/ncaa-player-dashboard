@@ -9,19 +9,28 @@
 | Transfer portal (Torvik) | Portal entries and availability | Refuses to save a download that's empty or more than 10% smaller than the current cache | Portal status |
 | D-II, D-III, historical, 5 in 5 list | Static files in the repo | None. Updated by hand. | Seasonal reference |
 
-**Known Torvik problem, and how the site handles it.** Torvik's per-game
-averages don't match its own season totals: listed points per game differs
-from (FTM + 2×2PM + 3×3PM) ÷ GP for about half of players, and minutes,
-rebounds and assists per game are off for many too. Torvik's totals do match
-the Ratings pipeline for 99% of players. So when the site is built,
-`pages/division_i/ratings_box.py` replaces games, minutes, points, rebounds,
-assists, steals, blocks and the assist-to-turnover ratio with the Ratings
-values for every Torvik player with exactly one Ratings match. The Ratings CSV
-is bundled by `rebuild-pages.yml`. Advanced stats (ORtg, usage, shooting
-percentages, shot zones, rebound and assist rates) stay Torvik. The source line
-on each page says how many players use Ratings numbers and through which date.
-Running the app locally without `ratings/page/player-ratings.csv` shows
-Torvik's averages. The checker still reports the Torvik mismatch as a warning.
+**Which games count.** The dashboard counts games against Division I
+opponents only, so its games played and per-game stats won't match ESPN for a
+team that has also played non-D-I schools. On Dec 26, 2026, 253 of 365 teams had
+played at least one. (UC San Diego, for example, had played 12 games, 2 of them
+against non-D-I opponents.)
+
+- The Ratings pipeline uses D-I box scores only.
+- Torvik's games played and shooting totals are D-I only. Its per-game
+  averages count every game, like ESPN.
+- So when the site is built, `pages/division_i/ratings_box.py` replaces games,
+  minutes, points, rebounds, assists, steals, blocks and the
+  assist-to-turnover ratio with the Ratings values for every Torvik player
+  with exactly one Ratings match. The Ratings CSV is bundled by
+  `rebuild-pages.yml`. Advanced stats stay Torvik. Each page's source line
+  says this.
+- Running the app locally without `ratings/page/player-ratings.csv` shows
+  Torvik's all-game averages.
+
+The checker compares Torvik's rebound and assist averages with Ratings for teams
+that have played only D-I opponents. On Dec 26, 2026, 4 of 1,339 players
+differed by more than 2 for the season. Small differences like this are
+normal: stat providers sometimes credit a rebound or assist differently.
 
 ## Workflows
 
@@ -70,8 +79,7 @@ Notes:
    snapshot are green.
    GitHub emails scheduled-workflow failures to the person who last edited
    that workflow's `cron` line.
-2. **Daily Division I preview snapshot, run summary:** confirm every check passes, and look
-   at the Torvik PPG warning.
+2. **Daily Division I preview snapshot, run summary:** confirm every check passes.
 3. **Daily BPM and RAPM, run summary:** look for missing games, then clear
    `ratings.open_review_queue` in Supabase (see `ratings/daily/README.md`).
 4. **The site:** no orange warnings, and the Division I "last pulled" date
