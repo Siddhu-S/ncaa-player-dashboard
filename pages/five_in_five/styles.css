@@ -1,0 +1,165 @@
+/* ── 5 in 5 Watchlist ──────────────────────────────────
+   The page reuses the Triton Zone classes (pages/triton_zone/styles.css)
+   so both boards look the same; this file covers only what it adds. */
+
+#fif-tab.tab-panel.active {
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+}
+.fif-lede {
+    margin-bottom:8px;
+}
+.fif-lede-note {
+    color:var(--ink-3);
+    font-size:12px;
+    line-height:1.55;
+    max-width:880px;
+    margin-bottom:20px;
+}
+/* Four controls: search, conference, tier, include-Verify. */
+.fif-filter-row {
+    grid-template-columns:minmax(0,1.3fr) repeat(2, minmax(0, 1fr)) minmax(0,.8fr);
+}
+.fif-verify-field .form-switch,
+.fif-verify-field .form-check {
+    min-height:38px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin:0;
+}
+.fif-verify-field .form-check-label {
+    color:var(--ink-2);
+    font-size:12px;
+}
+.fif-verify-field .form-check-input:checked {
+    background-color:var(--accent);
+    border-color:var(--accent);
+}
+.fif-section {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+}
+/* Section header row, above its table: the title group on the left and the
+   Show control on the right. Both are in normal flow, so when the row wraps
+   the control drops onto its own line inside the header, never over the
+   table below. */
+.fif-section-head {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:10px 24px;
+}
+.fif-section-titles {
+    display:flex;
+    align-items:baseline;
+    flex-wrap:wrap;
+    gap:6px 14px;
+    min-width:0;
+}
+.fif-section-title {
+    font-family:var(--serif);
+    font-size:28px;
+    line-height:1.1;
+    color:var(--ink);
+}
+.fif-section-rule {
+    color:var(--ink-3);
+    font-size:12px;
+}
+.fif-section-titles .shiny-text-output {
+    color:var(--ink-2);
+    font-family:var(--sans);
+    font-size:11px;
+    font-weight:700;
+    letter-spacing:.10em;
+    text-transform:uppercase;
+}
+.fif-show {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex:none;
+}
+.fif-show .triton-filter-title {
+    margin-bottom:0;
+}
+.fif-show .shiny-input-container {
+    margin:0;
+    width:auto;
+}
+.fif-show .shiny-input-container > label:empty {
+    display:none;
+}
+.fif-show select {
+    /* background-color, not the background shorthand: the shorthand would
+       also clear Bootstrap's dropdown-arrow image. */
+    background-color:rgba(10,16,27,.7) !important;
+    --bs-form-select-bg-img:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c9d6f0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+    min-width:76px;
+    border:1px solid var(--rule) !important;
+    color:var(--ink) !important;
+    border-radius:0 !important;
+    min-height:30px !important;
+    padding:2px 26px 2px 8px !important;
+    box-shadow:none !important;
+    font-family:var(--mono);
+    font-size:12px;
+}
+.fif-table th[title] button {
+    text-decoration:underline dotted;
+    text-underline-offset:3px;
+}
+.fif-table {
+    min-width:1180px;
+}
+.fif-trend {
+    display:inline-block;
+    padding:2px 6px;
+    border-radius:3px;
+    color:var(--ink-2);
+}
+.fif-trend.is-up {
+    background:rgba(79,157,105,.18);
+    color:#8fd6a6;
+}
+.fif-trend.is-down {
+    background:rgba(214,92,92,.16);
+    color:#f0a0a0;
+}
+.fif-elig {
+    display:inline-block;
+    padding:2px 8px;
+    border-radius:999px;
+    border:1px solid #4f9d69;
+    background:rgba(79,157,105,.16);
+    color:#8fd6a6;
+    font-size:11px;
+    cursor:help;
+}
+/* Inline next to a player's name (Triton Zone's 5-in-5 filter). */
+.fif-elig--inline {
+    margin-left:8px;
+    padding:1px 7px;
+    font-family:var(--sans);
+    font-size:10px;
+    vertical-align:middle;
+}
+.fif-elig.is-verify {
+    border-color:rgba(200,168,75,.45);
+    background:rgba(200,168,75,.12);
+    color:#f0d58a;
+}
+
+@media (max-width: 1180px) {
+    .fif-filter-row {
+        grid-template-columns:repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 760px) {
+    .fif-filter-row {
+        grid-template-columns:minmax(0, 1fr);
+    }
+}

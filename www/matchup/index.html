@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UCSD Game Plan</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="matchup.css?v=20261203a">
+</head>
+<body>
+
+<header class="gp-header">
+  <div class="gp-header-text">
+    <div class="eyebrow">UC San Diego · 2026–27 · Beta</div>
+    <h1>Game Plan</h1>
+    <p class="lede">Pick an opponent and build lineups. Both sides are measured with the same skills, ranked against every Division I starting five, so you can see where a lineup has the edge and where it is exposed.</p>
+  </div>
+  <div class="gp-header-tools">
+    <div class="data-note" id="data-note">Loading player data…</div>
+    <div class="tool-row">
+      <button type="button" class="btn" id="export-btn">Export plans</button>
+      <label class="btn" for="import-file">Import plans</label>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
+  </div>
+</header>
+
+<main id="gp-main" hidden>
+
+  <section class="card opp-card" aria-labelledby="opp-title">
+    <div class="opp-row">
+      <div class="field">
+        <label for="opp-select" id="opp-title">Opponent</label>
+        <select id="opp-select"></select>
+      </div>
+      <div class="opp-identity" id="opp-identity"></div>
+    </div>
+    <div class="scheme-block">
+      <div class="mini-label">What they run <span class="hint">(box scores can't show this; tick what you've scouted)</span></div>
+      <div class="chips" id="scheme-chips"></div>
+    </div>
+    <div class="field">
+      <label for="opp-note">Scouting notes on this opponent</label>
+      <textarea id="opp-note" rows="2" placeholder="e.g. Go to a 2-3 after timeouts. Their #4 sets the screen on every BLOB."></textarea>
+    </div>
+  </section>
+
+  <section class="lineups">
+    <div class="card lineup-card" aria-labelledby="our-title">
+      <div class="card-head">
+        <h2 id="our-title">Our lineup</h2>
+        <div class="card-tools">
+          <button type="button" class="btn btn-quiet" id="our-reset">Use our starters</button>
+        </div>
+      </div>
+      <div class="slots" id="our-slots"></div>
+      <div class="field add-player">
+        <label for="extra-search">Add a player from anywhere in D-I (portal target, recruit comp)</label>
+        <div class="inline">
+          <input id="extra-search" list="extra-list" placeholder="Type a name…" autocomplete="off">
+          <button type="button" class="btn" id="extra-add">Add</button>
+        </div>
+        <datalist id="extra-list"></datalist>
+        <div class="extra-pool" id="extra-pool"></div>
+      </div>
+      <div class="save-row">
+        <input id="save-name" placeholder="Name this lineup (e.g. Small-ball closing five)" maxlength="60" aria-label="Lineup name">
+        <button type="button" class="btn btn-gold" id="save-lineup">Save lineup</button>
+      </div>
+    </div>
+
+    <div class="card lineup-card" aria-labelledby="their-title">
+      <div class="card-head">
+        <h2 id="their-title">Their lineup</h2>
+        <div class="card-tools">
+          <button type="button" class="btn btn-quiet" id="their-reset">Use their starters</button>
+        </div>
+      </div>
+      <div class="slots" id="their-slots"></div>
+      <p class="hint small">Starts with their five highest-minute players. Swap anyone to test a different look.</p>
+    </div>
+  </section>
+
+  <section class="card verdict-card" id="verdict"></section>
+
+  <section class="report">
+    <div class="card report-col edges">
+      <h2>Our edges</h2>
+      <div id="edges"></div>
+    </div>
+    <div class="card report-col dangers">
+      <h2>Danger spots</h2>
+      <div id="dangers"></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="profile-title">
+    <div class="card-head">
+      <h2 id="profile-title">Skill profile</h2>
+      <div class="legend"><span class="key key-us"></span>Us <span class="key key-them"></span>Them</div>
+    </div>
+    <p class="hint small">Bars show where each lineup ranks among the 365 Division I starting fives (50 = average). Open a row to see which players drive it.</p>
+    <div id="profile"></div>
+  </section>
+
+  <section class="card" aria-labelledby="pos-title">
+    <h2 id="pos-title">Position by position</h2>
+    <div class="table-wrap"><table class="pos-table" id="positions"></table></div>
+  </section>
+
+  <section class="card" aria-labelledby="ratings-title">
+    <div class="card-head">
+      <h2 id="ratings-title">Impact ratings</h2>
+      <div class="hint small" id="ratings-note"></div>
+    </div>
+    <div class="ratings-grid" id="ratings"></div>
+    <p class="hint small">Sums of each player's rating, in points per 100 possessions, from the daily Ratings feed. The Lineup Predictor tab still has the tier projections and 9-man minutes model.</p>
+  </section>
+
+  <section class="card" aria-labelledby="saved-title">
+    <h2 id="saved-title">Saved lineups vs. <span id="saved-opp"></span></h2>
+    <p class="hint small">Every saved lineup, ranked by how well its strengths line up against this opponent.</p>
+    <div class="table-wrap"><table class="saved-table" id="saved"></table></div>
+  </section>
+
+  <section class="card method" aria-labelledby="method-title">
+    <details>
+      <summary id="method-title">How this works</summary>
+      <div class="method-body" id="method"></div>
+    </details>
+  </section>
+</main>
+
+<div class="load-error" id="load-error" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="player-dialog" aria-labelledby="pd-name">
+  <form method="dialog" class="pd-close-row"><button class="btn btn-quiet" aria-label="Close">Close</button></form>
+  <div id="pd-body"></div>
+</dialog>
+
+<script src="skills.js?v=20261203a"></script>
+<script src="matchup.js?v=20261203a"></script>
+</body>
+</html>
