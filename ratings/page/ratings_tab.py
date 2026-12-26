@@ -25,11 +25,20 @@ CSV_URL = (
     "ratings-data/player-ratings.csv"
 )
 IDENTITY_COLUMNS = (("player_name", "Player"), ("team", "Team"))
-GAME_AVERAGE_COLUMNS = dict(zip(GAME_AVERAGE_KEYS, ("PPG", "RPG", "APG"), strict=True))
+GAME_AVERAGE_COLUMNS = dict(zip(GAME_AVERAGE_KEYS, (
+    "PPG", "RPG", "APG", "SPG", "BPG", "TO/G", "PF/G", "FG%", "eFG%", "TS%",
+), strict=True))
 GAME_AVERAGE_DEFINITIONS = {
     "ppg": "Points per game played in accepted Division I box scores",
     "rpg": "Rebounds per game played in accepted Division I box scores",
     "apg": "Assists per game played in accepted Division I box scores",
+    "spg": "Steals per game played",
+    "bpg": "Blocks per game played",
+    "topg": "Turnovers per game played",
+    "pfpg": "Personal fouls per game played",
+    "fg": "Field goals made / field goal attempts",
+    "efg": "Effective FG% = (FGM + 0.5 × 3PM) / FGA",
+    "ts": "True shooting = points / (2 × (FGA + 0.475 × FTA))",
 }
 RATING_COLUMNS = (
     ("epm", "EPM"),
@@ -339,6 +348,8 @@ def ratings_tab_server(input, session, *, watchlist, roster, team_key, open_prof
             column, ascending = "rapm", False
         return ui.HTML(render_ratings_board(rows, column, ascending, watchlist.get()))
 
+    return stats_board
+
 
 def unique_player_ids(keys, player_ids):
     index = pd.Series(list(keys), dtype=object)
@@ -551,6 +562,14 @@ def skill_display(record, key, stat):
     return value, projection or estimate, bool(estimate)
 
 
+def season_display(key, value):
+    if pd.isna(value):
+        return "—"
+    if key in {"fg", "efg", "ts"}:
+        return f"{value:.1%}"
+    return f"{value:.2f}" if key in {"spg", "bpg"} else f"{value:.1f}"
+
+
 def ratings_detail(frame, player):
     """Use the selected unfiltered board record, including its projections and ranks."""
     projections = projections_for_season(int(player["season"]))
@@ -569,7 +588,7 @@ def ratings_detail(frame, player):
     for key, label in RATING_COLUMNS:
         rank = player.get(f"pct_{key}")
         season.append(cell(label, number(key, "+.2f"), f"{rank:.0f}% rank" if pd.notna(rank) else ""))
-    season.extend(cell(label, number(key, ".1f")) for key, label in GAME_AVERAGE_COLUMNS.items())
+    season.extend(cell(label, season_display(key, player.get(key))) for key, label in GAME_AVERAGE_COLUMNS.items())
     season.extend([cell("Team Games", number("games", ",.0f")),
                    cell("BPM Min", number("bpm_minutes", ",.1f")),
                    cell("RAPM Poss", number("rapm_possessions", ",.0f"))])
@@ -580,9 +599,10 @@ def ratings_detail(frame, player):
         note = ("Est. " if estimated else "Proj. ") + forecast if forecast else ""
         efficiency.append(cell(label, actual, note))
 
-    bars = [(label, player[key], frame[key].mean(), maximum, lambda v: f"{v:.1f}")
-            for (key, label), maximum in zip(GAME_AVERAGE_COLUMNS.items(), (30, 14, 12), strict=True)
-            if pd.notna(player.get(key))]
+    bar_limits = {"ppg": 30, "rpg": 14, "apg": 12, "spg": 4, "bpg": 4, "ts": 0.75}
+    bars = [(GAME_AVERAGE_COLUMNS[key], player[key], frame[key].mean(), maximum,
+             lambda value, k=key: season_display(k, value))
+            for key, maximum in bar_limits.items() if pd.notna(player.get(key))]
     games = player.get("bpm_games")
     minutes = player.get("bpm_minutes")
     mpg = f"{minutes / games:.1f}" if pd.notna(games) and games > 0 and pd.notna(minutes) else "—"
@@ -590,7 +610,7 @@ def ratings_detail(frame, player):
     if projections:
         source += f" · Projections through {projections['updated_through']}"
     return dict(season=season, efficiency=efficiency, bars=bars, source=source,
-                games=number("bpm_games", ".0f"), mpg=mpg, bpm=number("bpm", "+.2f"))
+                games=number("bpm_games", ".0f"), mpg=mpg, epm=number("epm", "+.2f"), bpm=number("bpm", "+.2f"))
 
 
 def render_ratings_board(rows, sort_column, ascending, watchlist):
@@ -657,7 +677,7 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
         for column in GAME_AVERAGE_COLUMNS:
             if column in rows:
                 value = getattr(record, column)
-                formatted = f"{value:.1f}" if pd.notna(value) else "—"
+                formatted = season_display(column, value)
                 parts.append(f'<td class="ratings-games-column">{formatted}</td>')
         for key, stat in zip(keys, stats, strict=True):
             value, forecast, estimated = skill_display(record, key, stat)

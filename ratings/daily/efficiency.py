@@ -12,7 +12,7 @@ STAT_SPECS = tuple(
 
 
 EFFICIENCY_METHOD = "efficiency-box-v4"
-GAME_AVERAGE_KEYS = ("ppg", "rpg", "apg")
+GAME_AVERAGE_KEYS = ("ppg", "rpg", "apg", "spg", "bpg", "topg", "pfpg", "fg", "efg", "ts")
 COLLEGE_FT_WEIGHT = 0.475
 REBOUND_ADJUSTMENT = 1.07
 
@@ -78,11 +78,23 @@ def player_possessions(player, team, minute_share, rebound_rate):
 
 
 def game_averages(totals):
-    return {
+    result = {
         "ppg": float(totals["points"] / totals["games"]),
         "rpg": float((totals["orb"] + totals["drb"]) / totals["games"]),
         "apg": float(totals["assists"] / totals["games"]),
+        "spg": float(totals["steals"] / totals["games"]),
+        "bpg": float(totals["blocks"] / totals["games"]),
+        "topg": float(totals["turnovers"] / totals["games"]),
+        "pfpg": float(totals["fouls"] / totals["games"]),
     }
+    makes = totals["two_made"] + totals["threes"]
+    if totals["fga"] > 0:
+        result["fg"] = float(makes / totals["fga"])
+        result["efg"] = float((makes + 0.5 * totals["threes"]) / totals["fga"])
+    shooting_attempts = totals["fga"] + COLLEGE_FT_WEIGHT * totals["fta"]
+    if shooting_attempts > 0:
+        result["ts"] = float(totals["points"] / (2 * shooting_attempts))
+    return result
 
 
 def rates(totals, team):

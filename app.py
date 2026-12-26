@@ -503,19 +503,19 @@ def make_shot_profile_pie_html(row, player_id):
         {
             "label": "RIM",
             "share_pct": (rim_attempts / total_attempts) * 100,
-            "fg_pct": float(pd.to_numeric(pd.Series([row.get("rim_fg_pct", 0)]), errors="coerce").iloc[0] or 0),
+            "fg_pct": rim_made / rim_attempts if rim_attempts else 0,
             "assist_pct": float(pd.to_numeric(pd.Series([row.get("rim_assisted_pct", 0)]), errors="coerce").iloc[0] or 0),
         },
         {
             "label": "3PT",
             "share_pct": (three_attempts / total_attempts) * 100,
-            "fg_pct": float(pd.to_numeric(pd.Series([row.get("tp", 0)]), errors="coerce").iloc[0] or 0),
+            "fg_pct": three_made / three_attempts if three_attempts else 0,
             "assist_pct": float(pd.to_numeric(pd.Series([row.get("three_assisted_pct", 0)]), errors="coerce").iloc[0] or 0),
         },
         {
             "label": "MID",
             "share_pct": (mid_attempts / total_attempts) * 100,
-            "fg_pct": float(pd.to_numeric(pd.Series([row.get("mid_fg_pct", 0)]), errors="coerce").iloc[0] or 0),
+            "fg_pct": mid_made / mid_attempts if mid_attempts else 0,
             "assist_pct": float(pd.to_numeric(pd.Series([row.get("mid_assisted_pct", 0)]), errors="coerce").iloc[0] or 0),
         },
     ]
@@ -565,7 +565,7 @@ def make_shot_profile_pie_html(row, player_id):
         assist_pct = segment["assist_pct"]
         hover = (
             f"{label} · 100.0% of FGA · "
-            f"{fg_pct * 100:.1f}% FG · {assist_pct * 100:.1f}% assisted"
+            f"{fg_pct * 100:.1f}% FG · {pct_display(assist_pct) if fg_pct else 'N/A'} assisted"
         )
         hover_attr = html.escape(hover, quote=True)
         svg_parts.append(
@@ -601,7 +601,7 @@ def make_shot_profile_pie_html(row, player_id):
         assist_pct = segment["assist_pct"]
         hover = (
             f"{label} · {share_pct:.1f}% of FGA · "
-            f"{fg_pct * 100:.1f}% FG · {assist_pct * 100:.1f}% assisted"
+            f"{fg_pct * 100:.1f}% FG · {pct_display(assist_pct) if fg_pct else 'N/A'} assisted"
         )
         hover_attr = html.escape(hover, quote=True)
         svg_parts.append(
@@ -2380,7 +2380,7 @@ def historical_comps_for_player(row, n_comp: int = 5, pool_key: str = "all"):
 
 def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, watchlist,
                       similarity_metric="mahalanobis", similarity_view="current",
-                      historical_pool="all", ratings=None):
+                      historical_pool="all", ratings=None, epm="—"):
     row  = df[df["id"] == player_id].iloc[0]
     if similarity_metric not in SIMILARITY_METRIC_LABELS:
         similarity_metric = "mahalanobis"
@@ -2437,7 +2437,6 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         stat_box("FT%", f"{row['ft']*100:.1f}", league_avg["ft"] * 100),
     ]
     bpm_value = pd.to_numeric(pd.Series([row.get("bpm", np.nan)]), errors="coerce").iloc[0]
-    porpag_value = pd.to_numeric(pd.Series([row.get("porpag", np.nan)]), errors="coerce").iloc[0]
     has_archetype_v2 = bool(row.get("archetype_v2_available", False)) or pd.notna(
         row.get("archetype_v2_primary_label", pd.NA)
     )
@@ -2480,19 +2479,7 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         ("3P%", row["tp"],  league_avg["tp"],  0.55, lambda v: f"{v*100:.1f}%"),
         ("TS%", row["ts"],  league_avg["ts"],  0.75, lambda v: f"{v*100:.1f}%"),
     ]
-    torvik_extras = None
     if ratings is not None:
-        torvik_extras = ui.tags.details(
-            ui.tags.summary("Additional Torvik stats", class_="col-title"),
-            ui.div(*[stat_box(label, f"{row[key]:.{digits}f}", league_avg[key])
-                     for label, key, digits in (("TOV", "tov", 1), ("FOUL", "pf", 1),
-                                                ("STL", "spg", 2), ("BLK", "bpg", 2))
-                     if pd.notna(row.get(key))],
-                   stat_box("FG%", f"{row['fg']*100:.1f}", league_avg["fg"] * 100),
-                   *[stat_box(label, f"{row[key]*100:.1f}", league_avg.get(key, 0) * 100)
-                     for label, key in (("eFG%", "efg"), ("TS%", "ts")) if pd.notna(row.get(key))],
-                   class_="statline"),
-        )
         season_statline = ratings["season"]
         efficiency_statline = ratings["efficiency"]
         bar_defs = ratings["bars"]
@@ -2574,10 +2561,22 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
         for tag in player_tags
     ]
 
+    shot_note = None
+    if division_label == "D-I":
+        attempts = sum(row.get(key, 0) for key in
+                       ("rim_attempts_total", "mid_attempts_total", "three_attempts_total"))
+        retrieved = D1.get("retrieved_at")
+        stamp = f" · retrieved {retrieved:%b %d, %Y} UTC" if retrieved is not None else ""
+        shot_note = ui.div(
+            f"Torvik{stamp} · {int(row['gp'])} player games in season totals. "
+            f"Shot zones and assisted % use {attempts:.0f} tracked attempts. "
+            "Exact game coverage is unavailable. Assisted % is the share of makes assisted in each zone.",
+            class_="bar-note",
+        )
     shot_profile_summary = [
-        ("Rim Assisted", rim_assisted_pct, f"{pct_display(rim_fgm_share)} of FGM"),
-        ("Mid Assisted", mid_assisted_pct, f"{pct_display(mid_fgm_share)} of FGM"),
-        ("3PT Assisted", three_assisted_pct, f"{pct_display(three_fgm_share)} of FGM"),
+        ("Rim Assisted", rim_assisted_pct if rim_made_total > 0 else np.nan, f"{pct_display(rim_fgm_share)} of FGM"),
+        ("Mid Assisted", mid_assisted_pct if mid_made_total > 0 else np.nan, f"{pct_display(mid_fgm_share)} of FGM"),
+        ("3PT Assisted", three_assisted_pct if three_made_total > 0 else np.nan, f"{pct_display(three_fgm_share)} of FGM"),
     ]
     shot_profile_cards = [
         ui.div(
@@ -2735,7 +2734,7 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                       bio_item("Player Games" if ratings else "Games", ratings["games"] if ratings else str(int(row["gp"])), mono=True),
                       bio_item("Min/G", ratings["mpg"] if ratings else f"{row['mpg']:.1f}", mono=True),
                       bio_item("BPM", ratings["bpm"] if ratings else f"{bpm_value:.1f}" if pd.notna(bpm_value) else "N/A", mono=True),
-                      bio_item("Torvik PORPAG" if ratings else "PORPAG",   f"{porpag_value:.2f}" if pd.notna(porpag_value) else "N/A", mono=True)),
+                      bio_item("EPM", ratings["epm"] if ratings else epm, mono=True) if division_label == "D-I" else None),
                ui.div(
                    ui.div("Archetype", class_="col-title"),
                    ui.div(
@@ -2802,9 +2801,9 @@ def make_detail_modal(player_id, df, league_avg, similar_to_fn, division_label, 
                       " = player value.  ",
                       ui.tags.b("Tick", style="color:var(--ink-2)"),
                       " = league mean.", class_="bar-note"),
-               torvik_extras,
                ui.div(
                    ui.div("Torvik Shot Profile" if ratings else "Shot Profile", ui.span("rate · fg% · assisted%", class_="sub"), class_="col-title"),
+                   shot_note,
                    ui.div(
                        {"class": "shot-profile-shell"},
                        ui.div({"class": "shot-profile-pie"}, make_shot_profile_pie_html(row, player_id)),
@@ -3400,9 +3399,7 @@ def make_sidebar(prefix, df, conferences):
     h_min, h_max = slider_range("heightIn", 1)
     eligibility_min, eligibility_max = slider_range("eligibility", 1)
     has_bpm = pd.to_numeric(df["bpm"], errors="coerce").notna().any() if "bpm" in df.columns else False
-    has_porpag = pd.to_numeric(df["porpag"], errors="coerce").notna().any() if "porpag" in df.columns else False
     bpm_min, bpm_max = slider_range("bpm", 0.1) if has_bpm else (0, 0)
-    porpag_min, porpag_max = slider_range("porpag", 0.1) if has_porpag else (0, 0)
     conf_choices = {c["conf"]: c["confName"]
                     for c in sorted(conferences, key=lambda x: x["confName"])}
     transfer_tag_choices = {
@@ -3439,13 +3436,6 @@ def make_sidebar(prefix, df, conferences):
                                value=[bpm_min, bpm_max], step=0.1),
                class_="sb-section")
         if has_bpm else ui.div()
-    )
-    porpag_filter = (
-        ui.div(ui.div("PORPAG", class_="sb-section-head"),
-               ui.input_slider(f"{prefix}_porpag", None, min=porpag_min, max=porpag_max,
-                               value=[porpag_min, porpag_max], step=0.1),
-               class_="sb-section")
-        if has_porpag else ui.div()
     )
     has_archetype_v2 = prefix == "d1" and "archetype_v2_primary_code" in df.columns
     archetype_v2_filter = (
@@ -3679,7 +3669,6 @@ def make_sidebar(prefix, df, conferences):
                class_="sb-section")
         if prefix == "d1" and "pf" in df.columns and pd.to_numeric(df["pf"], errors="coerce").notna().any() else ui.div(),
         bpm_filter,
-        porpag_filter,
         ui.div(ui.div("AST/TOV ratio", class_="sb-section-head"),
                ui.input_slider(f"{prefix}_ast_tov", None, min=ato_min, max=ato_max,
                                value=[ato_min, ato_max], step=0.1),
@@ -5617,7 +5606,7 @@ def server(input, output, session):
     d3_dim    = reactive.Value(set())
     watchlist = reactive.Value(set())
     modal_req = reactive.Value(None)
-    ratings_tab_server(
+    ratings_board = ratings_tab_server(
         input, session, watchlist=watchlist, roster=d1_df, team_key=normalize_team_lookup_key,
         open_profile=lambda player_id, detail: modal_req.set((player_id, object(), detail)),
     )
@@ -5817,7 +5806,6 @@ def server(input, output, session):
             is_full_range(input.d1_three_assisted_pct(), "three_assisted_pct", 0.01),
             is_full_range(input.d1_apg_range(), "apg", 0.1),
             is_full_range(input.d1_bpm(), "bpm", 0.1),
-            is_full_range(input.d1_porpag(), "porpag", 0.1),
             is_full_range(input.d1_spg_range(), "spg", 0.1),
             is_full_range(input.d1_bpg_range(), "bpg", 0.1),
             is_full_range(input.d1_ast_tov(), "ast_tov", 0.1),
@@ -5892,7 +5880,6 @@ def server(input, output, session):
             is_full_range(input.d1_three_assisted_pct(), "three_assisted_pct", 0.01),
             is_full_range(input.d1_apg_range(), "apg", 0.1),
             is_full_range(input.d1_bpm(), "bpm", 0.1),
-            is_full_range(input.d1_porpag(), "porpag", 0.1),
             is_full_range(input.d1_spg_range(), "spg", 0.1),
             is_full_range(input.d1_bpg_range(), "bpg", 0.1),
             is_full_range(input.d1_ast_tov(), "ast_tov", 0.1),
@@ -6118,9 +6105,16 @@ def server(input, output, session):
         pool_ = modal_similarity_pool.get()
         row = df_[df_["id"] == pid]
         if row.empty: return
+        epm = "—"
+        if div_ == "D-I" and not context:
+            board = ratings_board()
+            if board is not None and "epm" in board:
+                matches = board.loc[board["profile_id"] == pid, "epm"]
+                if len(matches) == 1 and pd.notna(matches.iloc[0]):
+                    epm = f"{matches.iloc[0]:+.2f}"
         modal_player.set(pid)
         ui.modal_show(make_detail_modal(pid, df_, la_, sf_, div_, wl, metric_, view_, pool_,
-                                        ratings=context[0] if context else None))
+                                        ratings=context[0] if context else None, epm=epm))
 
     def reopen_detail(pid):
         # Keep the clicked Ratings snapshot across similarity controls and Compare Back.
@@ -6412,7 +6406,6 @@ def server(input, output, session):
         d = apply_d1_range_filter(d, input.d1_three_assisted_pct(), "three_assisted_pct", 0.01)
         d = apply_d1_range_filter(d, input.d1_apg_range(), "apg", 0.1)
         d = apply_d1_range_filter(d, input.d1_bpm(), "bpm", 0.1)
-        d = apply_d1_range_filter(d, input.d1_porpag(), "porpag", 0.1)
         d = apply_d1_range_filter(d, input.d1_spg_range(), "spg", 0.1)
         d = apply_d1_range_filter(d, input.d1_bpg_range(), "bpg", 0.1)
         d = apply_d1_range_filter(d, input.d1_ast_tov(), "ast_tov", 0.1)
