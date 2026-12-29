@@ -20,11 +20,22 @@ def read_json(relative):
 # page loads, not the build time.
 DAILY_STALE_AFTER = pd.Timedelta(hours=36)
 
+# When the 5-in-5 eligibility list was last reviewed. Set by hand: the list's
+# Git commit date changes with any edit to the CSV, not only eligibility reviews.
+FIVE_IN_FIVE_LIST_UPDATED = "2026-12-28"
 
-def source_date(label, value, stale_after=None):
+
+def source_date(label, value, stale_after=None, *, date_only=False):
     timestamp = pd.to_datetime(value, utc=True, errors="coerce")
     if pd.isna(timestamp):
         return ui.span(f"{label} · Update date unavailable")
+    if date_only:
+        # A calendar date with no time of day: show it as written, without
+        # converting from UTC midnight to the previous evening in Pacific time.
+        return ui.span(
+            f"{label} ",
+            ui.tags.time(timestamp.strftime("%b %d, %Y"), datetime=timestamp.strftime("%Y-%m-%d")),
+        )
     local = timestamp.tz_convert("America/Los_Angeles")
     stamp = ui.tags.time(local.strftime("%b %d, %Y, %I:%M %p PT"), datetime=timestamp.isoformat())
     if stale_after is not None:
@@ -64,8 +75,7 @@ def dashboard_source_dates(division_i, division_ii_file, historical_season, box_
     d1 = source_date("Division I stats last pulled", division_i, DAILY_STALE_AFTER)
     box = box_stats_note(box_stats)
     eligibility = source_date(
-        "5 in 5 eligibility list last updated",
-        dates.get("data/current/five_in_five_watchlist_2027_28.csv"),
+        "5 in 5 eligibility list last updated", FIVE_IN_FIVE_LIST_UPDATED, date_only=True,
     )
     d2 = source_date("Division II dataset last updated", dates.get(division_ii_file))
     d3 = source_date("Division III dataset last updated", dates.get("d3_data_cleaned.csv"))
