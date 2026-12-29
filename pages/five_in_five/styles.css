@@ -36,40 +36,14 @@
     background-color:var(--accent);
     border-color:var(--accent);
 }
-.fif-section {
+.fif-board {
     display:flex;
     flex-direction:column;
     gap:10px;
+    /* Room above the board when a page click scrolls it into view. */
+    scroll-margin-top:12px;
 }
-/* Section header row, above its table: the title group on the left and the
-   Show control on the right. Both are in normal flow, so when the row wraps
-   the control drops onto its own line inside the header, never over the
-   table below. */
-.fif-section-head {
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    flex-wrap:wrap;
-    gap:10px 24px;
-}
-.fif-section-titles {
-    display:flex;
-    align-items:baseline;
-    flex-wrap:wrap;
-    gap:6px 14px;
-    min-width:0;
-}
-.fif-section-title {
-    font-family:var(--serif);
-    font-size:28px;
-    line-height:1.1;
-    color:var(--ink);
-}
-.fif-section-rule {
-    color:var(--ink-3);
-    font-size:12px;
-}
-.fif-section-titles .shiny-text-output {
+.fif-board-head .shiny-text-output {
     color:var(--ink-2);
     font-family:var(--sans);
     font-size:11px;
@@ -77,23 +51,78 @@
     letter-spacing:.10em;
     text-transform:uppercase;
 }
-.fif-show {
+/* Under the table: page numbers, with the Per page control beside them. */
+.fif-board-foot {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    flex-wrap:wrap;
+    gap:10px 24px;
+    padding-bottom:24px;
+}
+/* The dashboard sizes every Shiny output to 100% (with !important), which
+   would make the page numbers fill the row and push Per page onto a line of
+   its own. */
+.fif-board-foot > .shiny-html-output {
+    width:auto !important;
+    height:auto !important;
+    flex:0 1 auto;
+}
+.fif-pager {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:4px;
+}
+.fif-page {
+    min-width:32px;
+    min-height:30px;
+    padding:2px 9px;
+    border:1px solid var(--rule);
+    background:rgba(10,16,27,.7);
+    color:var(--ink-2);
+    font-family:var(--mono);
+    font-size:12px;
+    line-height:24px;
+    text-align:center;
+    cursor:pointer;
+}
+.fif-page:hover {
+    border-color:var(--accent);
+    color:var(--ink);
+}
+.fif-page.is-current {
+    border-color:var(--accent);
+    background:rgba(200,168,75,.16);
+    color:var(--accent);
+    cursor:default;
+}
+.fif-page.is-disabled {
+    opacity:.35;
+    cursor:default;
+}
+.fif-page-gap {
+    padding:0 4px;
+    color:var(--ink-3);
+    font-family:var(--mono);
+}
+.fif-per-page {
     display:flex;
     align-items:center;
     gap:8px;
     flex:none;
 }
-.fif-show .triton-filter-title {
+.fif-per-page .triton-filter-title {
     margin-bottom:0;
 }
-.fif-show .shiny-input-container {
+.fif-per-page .shiny-input-container {
     margin:0;
     width:auto;
 }
-.fif-show .shiny-input-container > label:empty {
+.fif-per-page .shiny-input-container > label:empty {
     display:none;
 }
-.fif-show select {
+.fif-per-page select {
     /* background-color, not the background shorthand: the shorthand would
        also clear Bootstrap's dropdown-arrow image. */
     background-color:rgba(10,16,27,.7) !important;
@@ -161,5 +190,8 @@
 @media (max-width: 760px) {
     .fif-filter-row {
         grid-template-columns:minmax(0, 1fr);
+    }
+    .fif-board-foot {
+        justify-content:flex-start;
     }
 }

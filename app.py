@@ -32,9 +32,11 @@ from pages.triton_zone.scoring import (
 from pages.triton_zone.view import TRITON_FIF_STATUSES, make_triton_tab
 from pages.five_in_five.data import (
     WATCHLIST_TEXT_SORT_COLUMNS, build_watchlist, eligibility_by_d1_id, load_five_in_five,
-    sort_section, watchlist_pool, watchlist_sections,
+    page_count, page_size_value, sort_board, watchlist_board, watchlist_pool,
 )
-from pages.five_in_five.view import eligibility_badge, make_five_in_five_tab, render_watchlist_table
+from pages.five_in_five.view import (
+    eligibility_badge, make_five_in_five_tab, render_pager, render_watchlist_table,
+)
 from ratings.page.ratings_tab import (
     CSV_URL as RATINGS_CSV_URL, ratings_tab_server, ratings_tab_ui, ratings_watchlist_player,
     ratings_detail, stat_box,
@@ -7149,7 +7151,7 @@ def server(input, output, session):
     fif_selected = reactive.Value(None)
 
     @reactive.calc
-    def fif_sections():
+    def fif_board():
         pool = watchlist_pool(
             fif_df,
             include_verify=bool(input.fif_include_verify()),
@@ -7157,7 +7159,7 @@ def server(input, output, session):
             confs=input.fif_conf() or (),
             tiers=input.fif_tier() or (),
         )
-        return watchlist_sections(pool)
+        return watchlist_board(pool)
 
     @reactive.effect
     @reactive.event(input.fif_select_row)
@@ -7169,65 +7171,82 @@ def server(input, output, session):
         import random
         modal_req.set((pid, random.random()))
 
-    # Each section keeps its own (column, direction); None = rank order.
-    fif_sort = {
-        "sustained": reactive.Value((None, "desc")),
-        "breakouts": reactive.Value((None, "desc")),
-    }
+    # (column, direction); None = rank order.
+    fif_sort = reactive.Value((None, "desc"))
+    fif_page = reactive.Value(1)
+
+    @reactive.calc
+    def fif_page_size():
+        return page_size_value(input.fif_page_size())
+
+    # A new search, filter, Verify toggle or page size starts back on page 1.
+    @reactive.effect
+    def _fif_reset_page():
+        fif_board()
+        fif_page_size()
+        fif_page.set(1)
 
     @reactive.effect
     @reactive.event(input.fif_sort_click)
     def _fif_sort_click():
-        section, _, col = str(input.fif_sort_click() or "").partition(":")
-        if section not in fif_sort or not col:
+        col = str(input.fif_sort_click() or "")
+        if not col:
             return
-        current_col, current_dir = fif_sort[section].get()
+        current_col, current_dir = fif_sort.get()
         if current_col == col:
-            fif_sort[section].set((col, "asc" if current_dir == "desc" else "desc"))
+            fif_sort.set((col, "asc" if current_dir == "desc" else "desc"))
         else:
-            fif_sort[section].set((col, "asc" if col in WATCHLIST_TEXT_SORT_COLUMNS else "desc"))
+            fif_sort.set((col, "asc" if col in WATCHLIST_TEXT_SORT_COLUMNS else "desc"))
+        fif_page.set(1)
 
-    def _fif_section_rows(name):
-        rows = fif_sections()[name]
+    @reactive.effect
+    @reactive.event(input.fif_page)
+    def _fif_page_click():
         try:
-            show = str(input[f"fif_{name}_show"]() or "all")
-        except Exception:
-            show = "all"
-        # Like the Triton Zone board: sort the whole section, then show the
-        # first N, so sorting by a column surfaces the section's best on it.
-        col, direction = fif_sort[name].get()
+            fif_page.set(int(input.fif_page()))
+        except (TypeError, ValueError):
+            pass
+
+    @reactive.calc
+    def fif_page_view():
+        """(rows on this page, first row number, total rows, page, pages).
+        Like the Triton Zone board, the whole board is sorted before it is
+        cut, so sorting by a column surfaces the best on it from page 1."""
+        rows = fif_board()
+        size = fif_page_size()
         total = len(rows)
-        rows = sort_section(rows, col, direction)
-        if show != "all":
-            rows = rows.head(int(show))
-        return rows, total
+        pages = page_count(total, size)
+        page = min(max(1, int(fif_page.get())), pages)
+        col, direction = fif_sort.get()
+        start = (page - 1) * size
+        rows = sort_board(rows, col, direction).iloc[start:start + size]
+        return rows, start + 1, total, page, pages
 
-    def _fif_section_outputs(name, label):
-        @output(id=f"fif_{name}_count")
-        @render.text
-        def _count():
-            rows, total = _fif_section_rows(name)
-            return f"{len(rows)} of {total} players"
+    @render.text
+    def fif_count():
+        rows, first, total, _page, _pages = fif_page_view()
+        if rows.empty:
+            return f"0 of {total} players"
+        return f"Showing {first}–{first + len(rows) - 1} of {total} players"
 
-        @output(id=f"fif_{name}")
-        @render.ui
-        def _table():
-            rows, _total = _fif_section_rows(name)
-            if rows.empty:
-                return ui.div(
-                    f"No {label} players match. Clear the search, conference or tier filters.",
-                    class_="triton-empty",
-                )
-            col, direction = fif_sort[name].get()
-            return ui.HTML(render_watchlist_table(
-                rows, section=name, sort_col=col, sort_dir=direction,
-                selected=str(fif_selected.get() or ""),
-            ))
+    @render.ui
+    def fif_table():
+        rows, _first, _total, _page, _pages = fif_page_view()
+        if rows.empty:
+            return ui.div(
+                "No players match. Clear the search, conference or tier filters.",
+                class_="triton-empty",
+            )
+        col, direction = fif_sort.get()
+        return ui.HTML(render_watchlist_table(
+            rows, sort_col=col, sort_dir=direction,
+            selected=str(fif_selected.get() or ""),
+        ))
 
-        return _count, _table
-
-    _fif_section_outputs("sustained", "Sustained")
-    _fif_section_outputs("breakouts", "Breakout")
+    @render.ui
+    def fif_pager():
+        _rows, _first, _total, page, pages = fif_page_view()
+        return ui.HTML(render_pager(page, pages))
 
     @reactive.effect
     @reactive.event(input.hist_select_row)
