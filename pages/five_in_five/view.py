@@ -1,7 +1,6 @@
 """Shiny layout and board markup for the 5-in-5 Watchlist.
 
-A two-section meeting view: Sustained and Breakouts, each ranked by 2026-27
-Triton WAR. The page reuses the Triton Zone page's ``triton-*`` classes so
+One leaderboard, ranked by 2026-27 Triton WAR and shown a page at a time. The page reuses the Triton Zone page's ``triton-*`` classes so
 the boards look the same; ``fif-*`` classes in styles.css cover only what this
 page adds. Thresholds, weights and sliders live on the Triton Zone page.
 """
@@ -14,8 +13,7 @@ from shiny import ui
 
 from pages.triton_zone.scoring import TRITON_SPECIAL_ARCHETYPES, TRITON_ZONE_METRICS
 from .data import (
-    BREAKOUT_LIMIT, MIN_GP_2627, MIN_MPG_2627, SUSTAINED_LIMIT, SUSTAINED_WAR_2526,
-    tier_choices,
+    DEFAULT_PAGE_SIZE, MIN_GP_2627, MIN_MPG_2627, PAGE_SIZES, page_links, tier_choices,
 )
 
 
@@ -25,13 +23,6 @@ FIF_TREND_NOTE = (
     "26-27 and 25-26 Triton Zone use slightly different spreads, so Trend shows direction, "
     "not an exact difference."
 )
-
-
-def show_choices(default):
-    """Options for a section's Show control: 10/20/30/50/All, plus the
-    section's default if it was edited to something else."""
-    sizes = sorted({10, 20, 30, 50, int(default)})
-    return {**{str(n): str(n) for n in sizes}, "all": "All"}
 
 
 def _select(input_id, label, choices, placeholder):
@@ -47,35 +38,31 @@ def _select(input_id, label, choices, placeholder):
     )
 
 
-def _section(output_id, title, rule, default_limit):
+def _board():
+    """The leaderboard: count above the table, and below it the page numbers
+    with the Per page control beside them."""
     return ui.div(
-        {"class": "fif-section"},
-        # Header row above the table: title/rule/count on the left, the Show
-        # control on the right (wrapping onto its own line when narrow).
+        {"id": "fif-board", "class": "fif-board"},
+        ui.div({"class": "fif-board-head"}, ui.output_text("fif_count", inline=True)),
+        ui.output_ui("fif_table"),
         ui.div(
-            {"class": "fif-section-head"},
+            {"class": "fif-board-foot"},
+            ui.output_ui("fif_pager", inline=True),
             ui.div(
-                {"class": "fif-section-titles"},
-                ui.div(title, class_="fif-section-title"),
-                ui.div(rule, class_="fif-section-rule"),
-                ui.output_text(f"{output_id}_count", inline=True),
-            ),
-            ui.div(
-                {"class": "fif-show"},
-                ui.span("Show", class_="triton-filter-title"),
+                {"class": "fif-per-page"},
+                ui.span("Per page", class_="triton-filter-title"),
                 ui.input_select(
-                    f"{output_id}_show", None,
-                    choices=show_choices(default_limit), selected=str(int(default_limit)),
+                    "fif_page_size", None,
+                    choices={str(n): str(n) for n in PAGE_SIZES},
+                    selected=str(DEFAULT_PAGE_SIZE),
                 ),
             ),
         ),
-        ui.output_ui(output_id),
     )
 
 
 def make_five_in_five_tab(df):
     conferences = sorted(c for c in df["conf_2627"].dropna().unique() if str(c).strip())
-    cutoff = f"{SUSTAINED_WAR_2526:g}"
     return ui.div(
         {"id": "fif-tab", "class": "tab-panel"},
         ui.div(
@@ -85,8 +72,7 @@ def make_five_in_five_tab(df):
                 ui.div("5 in 5 Watchlist", class_="triton-title"),
                 ui.div(
                     "Players whose 5-in-5 eligibility allows a 2027-28 season, ranked by 2026-27 "
-                    "Triton Zone. Sustained = strong last season too; Breakouts = strong so far "
-                    "this season only, so the sample is small.",
+                    "Triton Zone. 25-26 Triton Zone and Trend show how each player did last season.",
                     class_="triton-lede fif-lede",
                 ),
                 ui.div(
@@ -116,16 +102,7 @@ def make_five_in_five_tab(df):
                 "for the note and college history.",
                 class_="triton-results-note fif-pool-note",
             ),
-            _section(
-                "fif_sustained", "Sustained",
-                f"25-26 Triton Zone {cutoff}+",
-                SUSTAINED_LIMIT,
-            ),
-            _section(
-                "fif_breakouts", "Breakouts",
-                f"25-26 Triton Zone under {cutoff} or no 25-26 stats",
-                BREAKOUT_LIMIT,
-            ),
+            _board(),
         ),
     )
 
@@ -184,20 +161,20 @@ def _eligibility_cell(record):
     return f"<td>{badge or DASH}</td>"
 
 
-def _sort_header(section, label, col, sort_col, sort_dir, extra_cls="", title=""):
+def _sort_header(label, col, sort_col, sort_dir, extra_cls="", title=""):
     marker = ""
     if sort_col == col:
         marker = " ↓" if sort_dir == "desc" else " ↑"
     attrs = (f' class="{extra_cls}"' if extra_cls else "") + (f' title="{html.escape(title)}"' if title else "")
-    click = f"Shiny.setInputValue('fif_sort_click','{section}:{col}',{{priority:'event'}})"
+    click = f"Shiny.setInputValue('fif_sort_click','{col}',{{priority:'event'}})"
     return f'<th{attrs}><button onclick="{click}">{html.escape(label)}{marker}</button></th>'
 
 
-def render_watchlist_table(rows, *, section, sort_col, sort_dir, selected=""):
+def render_watchlist_table(rows, *, sort_col, sort_dir, selected=""):
     checks_total = len(TRITON_ZONE_METRICS)
 
     def th(label, col, extra_cls="", title=""):
-        return _sort_header(section, label, col, sort_col, sort_dir, extra_cls, title)
+        return _sort_header(label, col, sort_col, sort_dir, extra_cls, title)
 
     head = "".join([
         '<th class="triton-col-rank" title="Rank by 2026-27 Triton Zone">#</th>',
@@ -257,4 +234,36 @@ def render_watchlist_table(rows, *, section, sort_col, sort_dir, selected=""):
         parts.append(_eligibility_cell(record))
         parts.append("</tr>")
     parts.append("</tbody></table></div>")
+    return "".join(parts)
+
+
+def render_pager(page, pages):
+    """Prev / page numbers / Next under the board. A click sends the page
+    number and scrolls the board's top back into view."""
+    if pages <= 1:
+        return ""
+
+    def link(target, label, *, cls="fif-page", disabled=False, current=False, aria=""):
+        if current:
+            return f'<span class="{cls} is-current" aria-current="page">{label}</span>'
+        if disabled:
+            return f'<span class="{cls} is-disabled">{label}</span>'
+        click = (
+            f"Shiny.setInputValue('fif_page',{target},{{priority:'event'}});"
+            "document.getElementById('fif-board').scrollIntoView({block:'start'});"
+        )
+        label_attr = f' aria-label="{aria}"' if aria else ""
+        return f'<button type="button" class="{cls}"{label_attr} onclick="{click}">{label}</button>'
+
+    parts = ['<nav class="fif-pager" aria-label="Leaderboard pages">']
+    parts.append(link(page - 1, "‹ Prev", cls="fif-page fif-page--step",
+                      disabled=page <= 1, aria="Previous page"))
+    for n in page_links(page, pages):
+        if n is None:
+            parts.append('<span class="fif-page-gap">…</span>')
+        else:
+            parts.append(link(n, str(n), current=n == page, aria=f"Page {n}"))
+    parts.append(link(page + 1, "Next ›", cls="fif-page fif-page--step",
+                      disabled=page >= pages, aria="Next page"))
+    parts.append("</nav>")
     return "".join(parts)

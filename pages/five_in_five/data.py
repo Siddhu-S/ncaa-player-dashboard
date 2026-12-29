@@ -19,14 +19,13 @@ from .matching import match_division_i_ids
 
 
 # ── Board settings ───────────────────────────────────────────────────────
-# Sustained = 2025-26 Triton WAR at or above this; everyone else in the pool
-# (below it, or no 2025-26 stats) is a Breakout.
-SUSTAINED_WAR_2526 = 70.0
-SUSTAINED_LIMIT = 30     # rows shown in Sustained
-BREAKOUT_LIMIT = 20      # rows shown in Breakouts
+# One leaderboard, paged: rows per page offered by the page's Per page
+# control, and the one it starts on.
+PAGE_SIZES = (25, 50, 100)
+DEFAULT_PAGE_SIZE = 25
 # 2026-27 minimums to be on the board at all.
 MIN_GP_2627 = 5
-MIN_MPG_2627 = 15.0
+MIN_MPG_2627 = 10.0
 
 FIVE_IN_FIVE_CSV = ("data", "current", "five_in_five_watchlist_2027_28.csv")
 
@@ -177,7 +176,7 @@ def build_watchlist(df, d1_df, *, spreads_2627):
 
 
 def watchlist_pool(df, *, include_verify=False, query="", confs=(), tiers=()):
-    """Players who qualify for either section: Eligible (plus Verify when
+    """Players who qualify for the board: Eligible (plus Verify when
     asked), matched to this season's D-I data, and over the 2026-27 GP / MPG
     minimums. Then the page's search / conference / tier filters."""
     statuses = ["Eligible", "Verify"] if include_verify else ["Eligible"]
@@ -200,7 +199,7 @@ def watchlist_pool(df, *, include_verify=False, query="", confs=(), tiers=()):
     return df
 
 
-# Columns a section can be sorted by; text columns sort A-Z on first click.
+# Columns the board can be sorted by; text columns sort A-Z on first click.
 WATCHLIST_SORT_COLUMNS = {
     "player", "conf_2627", "tier", "ht_in", "gp_live", "mpg_live", "war_2627",
     "zone_2627", "war_2526", "trend", "eligibility_status",
@@ -208,28 +207,54 @@ WATCHLIST_SORT_COLUMNS = {
 WATCHLIST_TEXT_SORT_COLUMNS = {"player", "conf_2627", "tier", "eligibility_status"}
 
 
-def watchlist_sections(pool):
-    """{"sustained": rows, "breakouts": rows}: every qualifying pool player in
-    each section, ranked by 2026-27 Triton WAR. The rank column is that
-    order, so re-sorting a section by another column keeps each player's
-    rank. Section lengths are applied by the page's Show control."""
-    ranked = pool.sort_values("war_2627", ascending=False, kind="mergesort")
-    # A blank 25-26 WAR (no 2025-26 stats) compares False, so it is a Breakout.
-    sustained = ranked["war_2526"] >= SUSTAINED_WAR_2526
-    sections = {}
-    for name, rows in (("sustained", ranked[sustained]), ("breakouts", ranked[~sustained])):
-        rows = rows.copy()
-        rows["rank"] = np.arange(1, len(rows) + 1)
-        sections[name] = rows
-    return sections
+def watchlist_board(pool):
+    """Every qualifying pool player, ranked by 2026-27 Triton WAR. The rank
+    column is that order, so re-sorting the board by another column keeps
+    each player's rank."""
+    ranked = pool.sort_values("war_2627", ascending=False, kind="mergesort").copy()
+    ranked["rank"] = np.arange(1, len(ranked) + 1)
+    return ranked
 
 
-def sort_section(rows, col, direction):
-    """A section re-sorted by one column (blanks last); unknown columns fall
+def sort_board(rows, col, direction):
+    """The board re-sorted by one column (blanks last); unknown columns fall
     back to the 2026-27 Triton WAR ranking."""
     if col not in WATCHLIST_SORT_COLUMNS or col not in rows.columns:
         return rows
     return rows.sort_values(col, ascending=direction == "asc", kind="mergesort", na_position="last")
+
+
+def page_size_value(value):
+    """The Per page control's value as one of PAGE_SIZES."""
+    try:
+        size = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_PAGE_SIZE
+    return size if size in PAGE_SIZES else DEFAULT_PAGE_SIZE
+
+
+def page_count(total, size):
+    """Pages needed for total rows, at least 1 so an empty board has a page."""
+    return max(1, -(-int(total) // int(size)))
+
+
+def page_links(page, pages, *, edge=1, around=2):
+    """Page numbers for the pager: the first and last pages, the pages around
+    the current one, and None where a run of pages is skipped, e.g.
+    page 7 of 14 -> [1, None, 5, 6, 7, 8, 9, None, 14]. A gap of a single page shows
+    that page instead of an ellipsis."""
+    keep = set(range(1, min(edge, pages) + 1))
+    keep |= set(range(max(1, pages - edge + 1), pages + 1))
+    keep |= set(range(max(1, page - around), min(pages, page + around) + 1))
+    links, last = [], 0
+    for n in sorted(keep):
+        if n - last == 2:
+            links.append(last + 1)
+        elif n - last > 2:
+            links.append(None)
+        links.append(n)
+        last = n
+    return links
 
 
 def eligibility_by_d1_id(watchlist):
