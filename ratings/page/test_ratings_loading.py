@@ -26,6 +26,8 @@ class RatingsLoadingTest(unittest.IsolatedAsyncioTestCase):
             frame = await tab.load_ratings()
             self.assertTrue(frame.attrs["bundled"])
             self.assertEqual(frame.iloc[0].player_name, "Saved")
-        current = await tab.load_ratings()
+        with patch.object(tab, "validate_shared") as validate:
+            current = await tab.load_ratings()
+            validate.assert_called_once_with(self.csv("Live"), saved.read_bytes.return_value)
         self.assertFalse(current.attrs.get("bundled"))
         self.assertEqual(current.iloc[0].player_name, "Live")

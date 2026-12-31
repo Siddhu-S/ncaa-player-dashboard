@@ -2532,7 +2532,7 @@ const HISTORICAL_ROTATIONS = {
 const RATING_WEIGHTS = {
   'season-weight': { key: 'ucsd_rating_season_weight_2627', from: '2025–26', to: '2026–27' },
 };
-const RATINGS_CSV = 'https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv';
+const RATINGS_CSV = 'https://raw.githubusercontent.com/realmabg/ncaa-player-dashboard/ratings-data/player-ratings.csv';
 let ratingMetric = 'epm';
 let ratingSeasonWeight = 0.25;
 const LIVE_METRIC_WEIGHTS = { epm: 'rapm_possessions', bpm: 'bpm_minutes', rapm: 'rapm_possessions' };

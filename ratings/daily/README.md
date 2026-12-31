@@ -1,12 +1,10 @@
 # Daily BPM, RAPM, and EPM
 
-The data job is scheduled for 6:30 a.m. Pacific on the default branch, with
-an 8:17 a.m. Pacific catch-up trigger. Each scheduled run reads the public CSV
-and skips calculation if the ratings and efficiency feed already covers the
-previous Pacific calendar day. When the cutoff cannot be verified, the job
-attempts a normal refresh. Manual dispatch runs the refresh directly. Pull
-requests run a calculation without a database connection in a separate
-concurrency group. Production runs require
+Both dashboards use a single daily fit from the `ratings-data` branch of
+`realmabg/ncaa-player-dashboard`. Recheck games in that repository's Daily
+player ratings workflow, then run Daily BPM and RAPM here to refresh the mirror.
+The separate team history job runs at 3 a.m. Pacific for recovery and review.
+Its internal snapshots can differ from the shared fit. History updates require
 the Actions secret `RATINGS_DATABASE_URL`, a TLS-enabled Supabase session
 pooler URI for an approved `ratings_writer` login. Provision its privileges
 with [ratings_writer_grants.sql](sql/ratings_writer_grants.sql) after the
@@ -192,9 +190,11 @@ order by game_date desc, game_key, metric;
 
 ## Dashboard CSV
 
-After publishing the Supabase snapshot, the daily workflow exports
-`player-ratings.csv` to the `ratings-data` branch. The GitHub Pages Ratings
-tab loads the CSV in the background, so daily ratings updates do not require a site rebuild.
+Daily BPM and RAPM validates the public CSV against the last team copy before
+mirroring it unchanged. Both boards read the same live file. The team UI
+retains its original 3PA/100 definition by subtracting 2PA/100 from FGA/100
+on their common possession denominator. The shared CSV carries the v7 rate.
+If validation fails, retain the last good copy and investigate the upstream run.
 The CSV contains the player ratings, their sample sizes, snapshot coverage,
 and 18 season-to-date efficiency stats from the same validated player and
 opponent boxes used by BPM. Shooting percentages use total makes and

@@ -20,10 +20,8 @@ from ratings.projections.player_projections import (
 )
 from ratings.projections.projection_keys import name_key
 
-CSV_URL = (
-    "https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/"
-    "ratings-data/player-ratings.csv"
-)
+from ratings.daily.shared_feed import CSV_URL, SHARED_METHOD, validate_shared
+
 IDENTITY_COLUMNS = (("player_name", "Player"), ("team", "Team"))
 GAME_AVERAGE_COLUMNS = {"ppg": "PPG", "rpg": "RPG", "apg": "APG"}
 GAME_AVERAGE_DEFINITIONS = {
@@ -145,6 +143,10 @@ def read_ratings(raw):
         raise ValueError("Ratings CSV is empty or has missing columns")
     for column in ("bpm", "rapm", "bpm_minutes", "rapm_possessions"):
         frame[column] = pd.to_numeric(frame[column])
+    # The shared v7 export uses a different 3PA denominator. The team's
+    # v4 rate uses the same exposure as FGA and 2PA, so take their difference.
+    if str(frame.iloc[0].get("model_version", "")).endswith(SHARED_METHOD):
+        frame["actual_three_freq"] = (frame["actual_fga"] - frame["actual_two_freq"]).clip(lower=0)
     if "team_games" in frame:
         frame["games"] = pd.to_numeric(frame["team_games"])
     for column in GAME_AVERAGE_KEYS:
@@ -168,6 +170,8 @@ async def load_ratings():
     # Pyodide fetch errors can surface as JS exceptions, including CORS failures.
     try:
         raw = await asyncio.wait_for(fetch_csv(), timeout=10)
+        if BUNDLED_RATINGS.is_file():
+            validate_shared(raw, BUNDLED_RATINGS.read_bytes())
         return read_ratings(raw)
     except Exception as error:
         if not BUNDLED_RATINGS.is_file():
@@ -641,7 +645,7 @@ def render_ratings_board(rows, sort_column, ascending, watchlist):
     projections = projections_for_season(int(rows.iloc[0]["season"]))
     stats = skill_specs(rows, projections)
     live = daily_efficiency(rows)
-    matched_efficiency = str(rows.iloc[0].get("model_version", "")).endswith(f"+{EFFICIENCY_METHOD}")
+    matched_efficiency = str(rows.iloc[0].get("model_version", "")).endswith((f"+{EFFICIENCY_METHOD}", SHARED_METHOD))
     keys = skill_columns(rows)
     table_class = "triton-table ratings-table--frozen" if "epm" in rows else "triton-table"
     parts = [f'<table class="{table_class}" aria-label="Player Ratings"><thead><tr>',

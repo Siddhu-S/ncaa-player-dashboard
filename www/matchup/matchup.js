@@ -6,7 +6,7 @@
   const DEFAULT_OPPONENT = 'UC Irvine';
   const STORAGE_KEY = 'ucsd_game_plan_v1';
   const SLOT_LABELS = ['PG', 'SG', 'SF', 'PF', 'C'];
-  const RATINGS_CSV = 'https://raw.githubusercontent.com/Siddhu-S/ncaa-player-dashboard/ratings-data/player-ratings.csv';
+  const RATINGS_CSV = 'https://raw.githubusercontent.com/realmabg/ncaa-player-dashboard/ratings-data/player-ratings.csv';
   const $ = (id) => document.getElementById(id);
 
   let model = null;

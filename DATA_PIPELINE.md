@@ -36,7 +36,8 @@ normal: stat providers sometimes credit a rebound or assist differently.
 
 | Workflow | When (Pacific) | Runs on | What it does |
 | --- | --- | --- | --- |
-| `daily-rapm.yml` (Daily BPM and RAPM) | 3:00 a.m., plus 8:17 a.m. catch-up | GitHub | Builds ratings and publishes `player-ratings.csv`. The Ratings tab reads it live. |
+| `daily-rapm.yml` (Daily BPM and RAPM) | 5:30 a.m., 11:30 a.m., 4:30 p.m. | GitHub | Validates and mirrors the public ratings snapshot from `realmabg/ncaa-player-dashboard` for projections, D-I and the offline copy. Both sites read that upstream feed live. |
+| `ratings-history.yml` | 3:00 a.m. | GitHub | Maintains game history for recovery. This job cannot write the published feed. |
 | `daily-division-i-preview.yml` | 6:30 a.m. and 3:30 p.m. | **build:** `TORVIK_RUNNER`. **publish:** GitHub. | Downloads Torvik and builds the snapshot. `scripts/publish_division_i.py` skips data that isn't new, rejects lost teams or fewer total games, and rebuilds Game Plan. `scripts/check_division_i_snapshot.py` then checks it against the published snapshot and Ratings. Commits only if everything passes, then rebuilds the site. |
 | `update-transfer-portal.yml` | 3:20 a.m. | `TORVIK_RUNNER` | Transfer portal cache. Refuses an empty or shrunken download. |
 | `daily-player-projections.yml` | After Ratings, plus a 4:17 p.m. retry | **forecast:** `TORVIK_RUNNER` | Rest-of-season projections |
@@ -80,7 +81,7 @@ Notes:
    GitHub emails scheduled-workflow failures to the person who last edited
    that workflow's `cron` line.
 2. **Daily Division I preview snapshot, run summary:** confirm every check passes.
-3. **Daily BPM and RAPM, run summary:** look for missing games, then clear
+3. **Maintain team game history** — review missing games and check
    `ratings.open_review_queue` in Supabase (see `ratings/daily/README.md`).
 4. **The site:** no orange warnings, and the Division I "last pulled" date
    matches the Ratings "games through" date (give or take a day).
