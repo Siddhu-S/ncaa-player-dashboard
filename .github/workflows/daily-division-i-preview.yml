@@ -1,0 +1,102 @@
+name: Daily Division I preview snapshot
+
+on:
+  schedule:
+    - cron: '30 6,15 * * *'
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: division-i-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    # Torvik refuses GitHub-hosted runners (HTTP 403). Set the repository
+    # variable TORVIK_RUNNER to "self-hosted" to download on a registered
+    # runner instead. See DATA_PIPELINE.md.
+    runs-on: ${{ vars.TORVIK_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # GitHub's Python installer for macOS only installs into /Users/runner,
+      # which a self-hosted Mac doesn't have. On self-hosted runners, uv
+      # downloads Python 3.12 into the runner's own folder instead.
+      - uses: actions/setup-python@v6
+        if: runner.environment == 'github-hosted'
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        if: runner.environment != 'github-hosted'
+      - name: Set up Python 3.12 on the self-hosted runner
+        if: runner.environment != 'github-hosted'
+        run: |
+          rm -rf "$RUNNER_TEMP/venv"
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Download, validate, and build the snapshot
+        run: python scripts/build_division_i_snapshot.py --season 2027
+      - name: Keep the raw Torvik inputs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: division-i-2027-raw
+          path: data/raw/division_i/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: division-i-2027-preview
+          path: data/current/division-i-2027.csv
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        with:
+          name: division-i-2027-preview
+          path: ${{ runner.temp }}/candidate
+      - name: Publish D1 and Game Plan together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install pandas numpy
+          python scripts/publish_division_i.py "$RUNNER_TEMP/candidate/division-i-2027.csv"
+          git add data/current/division-i-2027.csv www/matchup/matchup_data.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          # Check the new snapshot against the published one and against the
+          # Ratings pipeline before anything is committed.
+          git show HEAD:data/current/division-i-2027.csv > "$RUNNER_TEMP/published.csv"
+          curl --fail --silent --show-error --retry 3 --max-time 60 \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/ratings-data/player-ratings.csv?run=$GITHUB_RUN_ID" \
+            --output "$RUNNER_TEMP/player-ratings.csv"
+          set -o pipefail
+          if ! python scripts/check_division_i_snapshot.py data/current/division-i-2027.csv \
+              --previous "$RUNNER_TEMP/published.csv" --ratings "$RUNNER_TEMP/player-ratings.csv" \
+              | tee -a "$GITHUB_STEP_SUMMARY"; then
+            git reset --hard --quiet HEAD
+            echo "::error::The new Division I snapshot failed a check and was not published."
+            exit 1
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Refresh Division I players and Game Plan"
+          git push origin HEAD:main
+          gh workflow run rebuild-pages.yml --ref main

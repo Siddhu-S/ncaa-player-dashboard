@@ -235,6 +235,12 @@ def main() -> None:
     df = normalize_cache(raw)
     output = Path(args.output)
     previous = pd.read_csv(output) if output.exists() else pd.DataFrame(columns=OUTPUT_COLUMNS)
+    # A blocked or partial download must not replace a good cache.
+    if df.empty or (len(previous) and len(df) < 0.9 * len(previous)):
+        raise SystemExit(
+            f"Refusing to publish {len(df)} transfers over the existing {len(previous)}; "
+            "the download looks incomplete. The previous cache was kept."
+        )
     changes = append_availability_changes(previous, df, args.change_log)
     output.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(output, index=False)

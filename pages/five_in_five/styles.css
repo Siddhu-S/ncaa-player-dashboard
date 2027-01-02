@@ -1,0 +1,197 @@
+/* ── 5 in 5 Watchlist ──────────────────────────────────
+   The page reuses the Triton Zone classes (pages/triton_zone/styles.css)
+   so both boards look the same; this file covers only what it adds. */
+
+#fif-tab.tab-panel.active {
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+}
+.fif-lede {
+    margin-bottom:8px;
+}
+.fif-lede-note {
+    color:var(--ink-3);
+    font-size:12px;
+    line-height:1.55;
+    max-width:880px;
+    margin-bottom:20px;
+}
+/* Four controls: search, conference, tier, include-Verify. */
+.fif-filter-row {
+    grid-template-columns:minmax(0,1.3fr) repeat(2, minmax(0, 1fr)) minmax(0,.8fr);
+}
+.fif-verify-field .form-switch,
+.fif-verify-field .form-check {
+    min-height:38px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin:0;
+}
+.fif-verify-field .form-check-label {
+    color:var(--ink-2);
+    font-size:12px;
+}
+.fif-verify-field .form-check-input:checked {
+    background-color:var(--accent);
+    border-color:var(--accent);
+}
+.fif-board {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    /* Room above the board when a page click scrolls it into view. */
+    scroll-margin-top:12px;
+}
+.fif-board-head .shiny-text-output {
+    color:var(--ink-2);
+    font-family:var(--sans);
+    font-size:11px;
+    font-weight:700;
+    letter-spacing:.10em;
+    text-transform:uppercase;
+}
+/* Under the table: page numbers, with the Per page control beside them. */
+.fif-board-foot {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    flex-wrap:wrap;
+    gap:10px 24px;
+    padding-bottom:24px;
+}
+/* The dashboard sizes every Shiny output to 100% (with !important), which
+   would make the page numbers fill the row and push Per page onto a line of
+   its own. */
+.fif-board-foot > .shiny-html-output {
+    width:auto !important;
+    height:auto !important;
+    flex:0 1 auto;
+}
+.fif-pager {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:4px;
+}
+.fif-page {
+    min-width:32px;
+    min-height:30px;
+    padding:2px 9px;
+    border:1px solid var(--rule);
+    background:rgba(10,16,27,.7);
+    color:var(--ink-2);
+    font-family:var(--mono);
+    font-size:12px;
+    line-height:24px;
+    text-align:center;
+    cursor:pointer;
+}
+.fif-page:hover {
+    border-color:var(--accent);
+    color:var(--ink);
+}
+.fif-page.is-current {
+    border-color:var(--accent);
+    background:rgba(200,168,75,.16);
+    color:var(--accent);
+    cursor:default;
+}
+.fif-page.is-disabled {
+    opacity:.35;
+    cursor:default;
+}
+.fif-page-gap {
+    padding:0 4px;
+    color:var(--ink-3);
+    font-family:var(--mono);
+}
+.fif-per-page {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex:none;
+}
+.fif-per-page .triton-filter-title {
+    margin-bottom:0;
+}
+.fif-per-page .shiny-input-container {
+    margin:0;
+    width:auto;
+}
+.fif-per-page .shiny-input-container > label:empty {
+    display:none;
+}
+.fif-per-page select {
+    /* background-color, not the background shorthand: the shorthand would
+       also clear Bootstrap's dropdown-arrow image. */
+    background-color:rgba(10,16,27,.7) !important;
+    --bs-form-select-bg-img:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23c9d6f0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+    min-width:76px;
+    border:1px solid var(--rule) !important;
+    color:var(--ink) !important;
+    border-radius:0 !important;
+    min-height:30px !important;
+    padding:2px 26px 2px 8px !important;
+    box-shadow:none !important;
+    font-family:var(--mono);
+    font-size:12px;
+}
+.fif-table th[title] button {
+    text-decoration:underline dotted;
+    text-underline-offset:3px;
+}
+.fif-table {
+    min-width:1180px;
+}
+.fif-trend {
+    display:inline-block;
+    padding:2px 6px;
+    border-radius:3px;
+    color:var(--ink-2);
+}
+.fif-trend.is-up {
+    background:rgba(79,157,105,.18);
+    color:#8fd6a6;
+}
+.fif-trend.is-down {
+    background:rgba(214,92,92,.16);
+    color:#f0a0a0;
+}
+.fif-elig {
+    display:inline-block;
+    padding:2px 8px;
+    border-radius:999px;
+    border:1px solid #4f9d69;
+    background:rgba(79,157,105,.16);
+    color:#8fd6a6;
+    font-size:11px;
+    cursor:help;
+}
+/* Inline next to a player's name (Triton Zone's 5-in-5 filter). */
+.fif-elig--inline {
+    margin-left:8px;
+    padding:1px 7px;
+    font-family:var(--sans);
+    font-size:10px;
+    vertical-align:middle;
+}
+.fif-elig.is-verify {
+    border-color:rgba(200,168,75,.45);
+    background:rgba(200,168,75,.12);
+    color:#f0d58a;
+}
+
+@media (max-width: 1180px) {
+    .fif-filter-row {
+        grid-template-columns:repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 760px) {
+    .fif-filter-row {
+        grid-template-columns:minmax(0, 1fr);
+    }
+    .fif-board-foot {
+        justify-content:flex-start;
+    }
+}

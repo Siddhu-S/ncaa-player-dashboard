@@ -1,0 +1,32 @@
+name: Daily BPM and RAPM
+on:
+  schedule:
+    # Mirror after the shared producer's primary run and retry.
+    - cron: '30 5,11,16 * * *'
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: daily-ratings
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate the same public snapshot used for both dashboards
+        run: |
+          git fetch --no-tags --depth=1 origin refs/heads/ratings-data
+          git show FETCH_HEAD:player-ratings.csv > "$RUNNER_TEMP/previous.csv"
+          git fetch --no-tags --depth=1 https://github.com/realmabg/ncaa-player-dashboard.git refs/heads/ratings-data
+          git show FETCH_HEAD:player-ratings.csv > "$RUNNER_TEMP/player-ratings.csv"
+          python3 -m ratings.daily.shared_feed "$RUNNER_TEMP/player-ratings.csv" "$RUNNER_TEMP/previous.csv"
+      - name: Publish the validated fallback and projection input
+        run: bash ratings/daily/publish_csv.sh "$RUNNER_TEMP/player-ratings.csv"
